@@ -184,29 +184,34 @@
       display: flex;
       flex-direction: column;
       gap: 0.35rem;
-      font-size: 0.8125rem;
+      font-size: 0.875rem;
     }
 
-    .trace-row {
+    .tool-pending {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
       padding: 0.45rem 0.65rem;
-      background: var(--trace-bg);
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 8px;
+      background: var(--trace-bg);
       color: var(--text-muted);
     }
 
-    .trace-row strong {
-      color: var(--text);
-      font-weight: 600;
+    .spinner {
+      width: 0.85rem;
+      height: 0.85rem;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
     }
 
-    .trace-row pre {
-      margin: 0.35rem 0 0;
-      white-space: pre-wrap;
-      word-break: break-word;
-      font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Consolas, monospace;
-      font-size: 0.75rem;
-      color: var(--text);
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
     }
 
     .system-msg {
@@ -355,11 +360,11 @@
         </form>
       </section>
 
-      <section class="column" aria-label="日程与记忆">
+      <section class="column" aria-label="今日安排与记忆">
         <div class="sidebar">
           <div class="panel" id="schedules-panel">
-            <h2>日程看板</h2>
-            <p class="empty-hint" id="schedules-empty">暂无日程。</p>
+            <h2>今日安排</h2>
+            <p class="empty-hint" id="schedules-empty">今日暂无安排</p>
             <ul class="schedule-list hidden" id="schedules-list"></ul>
           </div>
 
@@ -522,6 +527,7 @@
 
         const traceList = document.createElement("div");
         traceList.className = "trace-list";
+        const pendingTools = [];
 
         const replyBubble = document.createElement("div");
         replyBubble.className = "bubble bubble--assistant";
@@ -536,29 +542,107 @@
           details: details,
           thoughtBody: thoughtBody,
           traceList: traceList,
+          pendingTools: pendingTools,
           replyBubble: replyBubble,
           finishTurn: function () {
             details.open = false;
+            settlePendingTools(pendingTools);
           },
         };
       }
 
-      function appendTraceRow(container, kind, name, bodyText) {
-        const row = document.createElement("div");
-        row.className = "trace-row";
+      const TOOL_LABELS = {
+        list_schedules: { pending: "正在查询日程", done: "已查询日程" },
+        create_schedule: { pending: "正在添加日程", done: "已添加日程" },
+        update_schedule: { pending: "正在修改日程", done: "已修改日程" },
+        delete_schedule: { pending: "正在删除日程", done: "已删除日程" },
+        undo_last_operation: { pending: "正在撤销", done: "已撤销" },
+        update_user_memory: { pending: "正在记下习惯", done: "已记下习惯" },
+      };
 
-        const label = document.createElement("strong");
-        label.textContent = kind === "tool" ? "工具 " + name : "结果 " + name;
-        row.appendChild(label);
+      function toolLabels(name) {
+        return TOOL_LABELS[name] || { pending: "正在处理", done: "已处理" };
+      }
 
-        if (bodyText) {
-          const pre = document.createElement("pre");
-          pre.textContent = bodyText;
-          row.appendChild(pre);
+      function formatResult(content) {
+        const text = content == null ? "" : String(content);
+        try {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === "object") {
+            return JSON.stringify(parsed, null, 2);
+          }
+        } catch (_e) {
+          /* plain text result */
         }
+        return text;
+      }
 
-        container.appendChild(row);
+      function beginTool(ctx, name) {
+        const labels = toolLabels(name);
+        const block = document.createElement("div");
+
+        const pending = document.createElement("div");
+        pending.className = "tool-pending";
+        const spinner = document.createElement("span");
+        spinner.className = "spinner";
+        spinner.setAttribute("aria-hidden", "true");
+        const pendingText = document.createElement("span");
+        pendingText.textContent = labels.pending;
+        pending.appendChild(spinner);
+        pending.appendChild(pendingText);
+
+        const details = document.createElement("details");
+        details.className = "thought-block hidden";
+        const summary = document.createElement("summary");
+        summary.textContent = labels.done;
+        const body = document.createElement("div");
+        body.className = "thought-body";
+        details.appendChild(summary);
+        details.appendChild(body);
+
+        block.appendChild(pending);
+        block.appendChild(details);
+        ctx.traceList.appendChild(block);
+        ctx.pendingTools.push({
+          name: name,
+          pending: pending,
+          details: details,
+          body: body,
+        });
         transcriptEl.scrollTop = transcriptEl.scrollHeight;
+      }
+
+      function finishTool(ctx, name, content) {
+        const queue = ctx.pendingTools;
+        let idx = -1;
+        for (let i = 0; i < queue.length; i++) {
+          if (!name || queue[i].name === name) {
+            idx = i;
+            break;
+          }
+        }
+        if (idx === -1) {
+          beginTool(ctx, name);
+          idx = queue.length - 1;
+        }
+        const item = queue.splice(idx, 1)[0];
+        item.pending.classList.add("hidden");
+        item.details.classList.remove("hidden");
+        item.details.open = false;
+        item.body.textContent = formatResult(content);
+        transcriptEl.scrollTop = transcriptEl.scrollHeight;
+      }
+
+      function settlePendingTools(queue) {
+        while (queue.length) {
+          const item = queue.shift();
+          item.pending.classList.add("hidden");
+          item.details.classList.remove("hidden");
+          item.details.open = false;
+          if (!item.body.textContent) {
+            item.body.textContent = "没有收到结果。";
+          }
+        }
       }
 
       function parseSseFrame(frame) {
@@ -593,23 +677,19 @@
             }
             return false;
 
-          case "tool_call": {
-            const args =
-              event.arguments !== undefined
-                ? JSON.stringify(event.arguments, null, 2)
-                : "";
-            appendTraceRow(ctx.traceList, "tool", event.name || "?", args);
+          case "tool_call":
+            beginTool(ctx, event.name || "");
             return false;
-          }
 
-          case "observation": {
-            const content =
+          case "observation":
+            finishTool(
+              ctx,
+              event.name || "",
               event.content !== undefined && event.content !== null
                 ? String(event.content)
-                : "";
-            appendTraceRow(ctx.traceList, "observation", event.name || "?", content);
+                : ""
+            );
             return false;
-          }
 
           case "done":
             if (typeof event.reply === "string") {
