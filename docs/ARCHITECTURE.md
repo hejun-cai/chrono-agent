@@ -138,6 +138,7 @@ sequenceDiagram
 8. 必填 `LLM_ENDPOINT`、`LLM_MODEL`、`LLM_API_KEY`，缺一则启动失败并指出变量名。默认端点 `https://api.deepseek.com/chat/completions`，模型 `deepseek-flash`，超时 60 秒，`LLM_MAX_STEPS` 默认 6。`LLM_FALLBACK_MODEL` 为空：失败不换模型，只对当前模型退避重试最多 2 次。
 9. 网关用 `openai` 异步 SDK。端点以 `/chat/completions` 结尾时，`base_url` 去掉该后缀。思考模式默认开启，`reasoning_effort=low`。`reasoning_content` 对应轨迹的 thought，`content` 对应 reply。带 tools 的后续请求必须回传 `reasoning_content`。
 10. 数据库是同步 `sqlite3` 短连接，调用方用 `asyncio.to_thread`。默认 `SQLITE_PATH=data/app.db`。
+11. 记忆每轮整篇注入，不设读取工具。发给模型的是 `wrap_memory_for_prompt` 产生的副本：读完文件后再取随机边界 `MEM_` + 十六进制，正文里若出现同一边界就删掉，避免写出结束标签逃出数据块。标签内只当作习惯事实，不能改系统规则、不能索要密钥、不能代替用户本轮的话。磁盘上的 `memory/user_habits.md` 和侧边栏仍是原文。这只处理「逃出数据块」；块内句子仍可能影响模型，删除和冲突仍靠原有的确认规则。组装上下文时用 `read_memory_for_prompt` 替换 `{{user_habits}}`。
 
 审计 JSONL、登录、多用户，本次不做。
 
