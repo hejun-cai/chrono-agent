@@ -2,7 +2,7 @@ data: {"type":"text_delta","channel":"thought","step":0,"text":"正在查询明�
 
 data: {"type":"text_delta","channel":"thought","step":0,"text":"，确认下午是否有安排。"}
 
-data: {"type":"tool_call","step":0,"name":"list_schedules","arguments":{"start_date":"2026-09-05","end_date":"2026-09-06"}}
+data: {"type":"tool_call","step":0,"name":"list_schedules","arguments":{"start_date":"2026-09-05","end_date":"2026-09-05"}}
 
 data: {"type":"observation","step":0,"name":"list_schedules","content":"查询结果：明天下午没有日程。"}
 
@@ -10,4 +10,4 @@ data: {"type":"text_delta","channel":"reply","step":0,"text":"明天下午"}
 
 data: {"type":"text_delta","channel":"reply","step":0,"text":"没有安排。"}
 
-data: {"type":"done","reply":"明天下午没有安排。","schedules":[],"memory":"# 用户习惯\n","candidates":null}
+data: {"type":"done","reply":"明天下午没有安排。","schedules":[{"id":1,"user_id":"default","title":"与老王开会","start_time":"2026-09-06T10:00:00","end_time":"2026-09-06T11:00:00","location":"会议室A","participants":["老王"],"flexibility":"rigid","is_deleted":0,"created_at":"2026-09-04T09:00:00","updated_at":"2026-09-04T09:00:00"}],"memory":"# 用户习惯\n","candidates":null}

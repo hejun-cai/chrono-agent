@@ -85,10 +85,18 @@ def init_db(path: str | None = None) -> None:
                 schedule_id INTEGER,
                 before_state TEXT,
                 after_state TEXT,
+                group_id TEXT,
                 created_at TEXT NOT NULL
             );
             """
         )
+        columns = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(operation_logs)").fetchall()
+        }
+        if columns and "group_id" not in columns:
+            conn.execute("ALTER TABLE operation_logs ADD COLUMN group_id TEXT")
+        conn.commit()
     finally:
         conn.close()
 
@@ -326,18 +334,21 @@ def insert_operation_log(
     schedule_id: int,
     before_state: dict | None,
     after_state: dict | None,
+    group_id: str | None = None,
 ) -> dict:
     now = _now_iso()
     cur = conn.execute(
         """
-        INSERT INTO operation_logs (operation, schedule_id, before_state, after_state, created_at)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO operation_logs (
+            operation, schedule_id, before_state, after_state, group_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?)
         """,
         (
             operation,
             schedule_id,
             _json_state_to_db(before_state),
             _json_state_to_db(after_state),
+            group_id,
             now,
         ),
     )

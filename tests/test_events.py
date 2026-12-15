@@ -33,7 +33,7 @@ def test_replay_fixture_parse():
     assert events[2]["name"] == "list_schedules"
     assert events[2]["arguments"] == {
         "start_date": "2026-09-05",
-        "end_date": "2026-09-06",
+        "end_date": "2026-09-05",
     }
     assert isinstance(events[2]["arguments"], dict)
 
@@ -50,7 +50,21 @@ def test_replay_fixture_parse():
 
     assert events[6]["type"] == "done"
     assert events[6]["reply"] == "明天下午没有安排。"
-    assert events[6]["schedules"] == []
+    assert events[6]["schedules"] == [
+        {
+            "id": 1,
+            "user_id": "default",
+            "title": "与老王开会",
+            "start_time": "2026-09-06T10:00:00",
+            "end_time": "2026-09-06T11:00:00",
+            "location": "会议室A",
+            "participants": ["老王"],
+            "flexibility": "rigid",
+            "is_deleted": 0,
+            "created_at": "2026-09-04T09:00:00",
+            "updated_at": "2026-09-04T09:00:00",
+        }
+    ]
     assert events[6]["memory"] == "# 用户习惯\n"
     assert events[6]["candidates"] is None
 
