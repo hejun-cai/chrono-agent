@@ -1,4 +1,4 @@
-"""Read and append user habit memory stored as Markdown."""
+"""Read, append, and rewrite sections of the user habit memory."""
 
 from __future__ import annotations
 
@@ -18,3 +18,47 @@ def append_memory(path: Path | str, text: str) -> None:
     target = Path(path)
     with target.open("a", encoding="utf-8") as handle:
         handle.write(text)
+
+
+def update_section(path: Path | str, heading: str, body: str) -> None:
+    """Replace the body under ``## heading``. Create the section if it is absent.
+
+    ``body`` is the full new text of that section, without the heading line.
+    Other sections stay as they are. A second call with the same heading
+    overwrites the previous body instead of appending another copy.
+    """
+    title = heading.strip()
+    if not title or "\n" in title or title.startswith("#"):
+        raise ValueError("heading must be a single plain line")
+    target = Path(path)
+    original = target.read_text(encoding="utf-8")
+    target.write_text(_replace_section(original, title, body), encoding="utf-8")
+
+
+def _replace_section(text: str, heading: str, body: str) -> str:
+    marker = f"## {heading}"
+    lines = text.splitlines(keepends=True)
+    start = next((i for i, line in enumerate(lines) if line.strip() == marker), None)
+    cleaned = body.strip("\n")
+    if start is None:
+        base = text
+        if base and not base.endswith("\n"):
+            base += "\n"
+        if base and not base.endswith("\n\n"):
+            base += "\n"
+        return base + _render_section(heading, cleaned, followed_by_section=False)
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
+        len(lines),
+    )
+    rendered = _render_section(heading, cleaned, followed_by_section=end < len(lines))
+    return "".join(lines[:start]) + rendered + "".join(lines[end:])
+
+
+def _render_section(heading: str, body: str, *, followed_by_section: bool) -> str:
+    parts = [f"## {heading}\n"]
+    if body:
+        parts.append(f"\n{body}\n")
+    if followed_by_section:
+        parts.append("\n")
+    return "".join(parts)
