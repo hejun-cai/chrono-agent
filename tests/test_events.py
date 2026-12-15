@@ -65,7 +65,7 @@ def test_replay_fixture_parse():
             "updated_at": "2026-09-04T09:00:00",
         }
     ]
-    assert events[6]["memory"] == "# 用户习惯\n"
+    assert events[6]["memory"] == "# 习惯\n\n## 默认时长\n\n## 作息边界\n\n## 联系人"
     assert events[6]["candidates"] is None
 
     for ev in events:

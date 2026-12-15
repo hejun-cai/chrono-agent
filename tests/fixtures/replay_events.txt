@@ -10,4 +10,4 @@ data: {"type":"text_delta","channel":"reply","step":0,"text":"明天下午"}
 
 data: {"type":"text_delta","channel":"reply","step":0,"text":"没有安排。"}
 
-data: {"type":"done","reply":"明天下午没有安排。","schedules":[{"id":1,"user_id":"default","title":"与老王开会","start_time":"2026-09-06T10:00:00","end_time":"2026-09-06T11:00:00","location":"会议室A","participants":["老王"],"flexibility":"rigid","is_deleted":0,"created_at":"2026-09-04T09:00:00","updated_at":"2026-09-04T09:00:00"}],"memory":"# 用户习惯\n","candidates":null}
+data: {"type":"done","reply":"明天下午没有安排。","schedules":[{"id":1,"user_id":"default","title":"与老王开会","start_time":"2026-09-06T10:00:00","end_time":"2026-09-06T11:00:00","location":"会议室A","participants":["老王"],"flexibility":"rigid","is_deleted":0,"created_at":"2026-09-04T09:00:00","updated_at":"2026-09-04T09:00:00"}],"memory":"# 习惯\n\n## 默认时长\n\n## 作息边界\n\n## 联系人","candidates":null}
