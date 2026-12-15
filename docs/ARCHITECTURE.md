@@ -38,7 +38,7 @@
 建议目录（开工时再创建，本文不建代码）：
 
 ```text
-config.example.yaml
+.env.example
 backend/llm_gateway.py    M1
 backend/db.py              M2
 backend/memory_store.py    M2
@@ -134,6 +134,10 @@ sequenceDiagram
 4. 撤销按钮与「删错了，恢复一下」调用同一仓储函数。
 5. 候选卡片用本轮 `list_schedules` 的结果，不新增工具。
 6. 路程缓冲由模型根据地点文字判断，不接地图服务。
+7. 配置只来自环境变量，示例是仓库根目录的 `.env.example`。本机 `.env` 不进 git。进程启动时若存在 `.env` 则载入，且不覆盖已经存在的环境变量。
+8. 必填 `LLM_ENDPOINT`、`LLM_MODEL`、`LLM_API_KEY`，缺一则启动失败并指出变量名。默认端点 `https://api.deepseek.com/chat/completions`，模型 `deepseek-flash`，超时 60 秒，`LLM_MAX_STEPS` 默认 6。`LLM_FALLBACK_MODEL` 为空：失败不换模型，只对当前模型退避重试最多 2 次。
+9. 网关用 `openai` 异步 SDK。端点以 `/chat/completions` 结尾时，`base_url` 去掉该后缀。思考模式默认开启，`reasoning_effort=low`。`reasoning_content` 对应轨迹的 thought，`content` 对应 reply。带 tools 的后续请求必须回传 `reasoning_content`。
+10. 数据库是同步 `sqlite3` 短连接，调用方用 `asyncio.to_thread`。默认 `SQLITE_PATH=data/app.db`。
 
 审计 JSONL、登录、多用户，本次不做。
 

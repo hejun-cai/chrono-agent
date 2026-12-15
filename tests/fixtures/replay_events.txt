@@ -1,0 +1,13 @@
+data: {"type":"text_delta","channel":"thought","step":0,"text":"正在查询明天的日程安排"}
+
+data: {"type":"text_delta","channel":"thought","step":0,"text":"，确认下午是否有安排。"}
+
+data: {"type":"tool_call","step":0,"name":"list_schedules","arguments":{"start_date":"2026-09-05","end_date":"2026-09-06"}}
+
+data: {"type":"observation","step":0,"name":"list_schedules","content":"查询结果：明天下午没有日程。"}
+
+data: {"type":"text_delta","channel":"reply","step":0,"text":"明天下午"}
+
+data: {"type":"text_delta","channel":"reply","step":0,"text":"没有安排。"}
+
+data: {"type":"done","reply":"明天下午没有安排。","schedules":[],"memory":"# 用户习惯\n","candidates":null}

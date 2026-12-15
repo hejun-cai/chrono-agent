@@ -2,3 +2,8 @@
 docs/workplans/
 task_spec.md
 design.md
+.env
+.venv/
+__pycache__/
+*.pyc
+data/
