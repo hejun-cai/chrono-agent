@@ -279,6 +279,79 @@ def test_api_memory(client, db_path):
     assert res.json()["memory"] == read_memory()
 
 
+def test_api_last_operation_empty(client, db_path):
+    res = client.get("/api/last-operation")
+    assert res.status_code == 200
+    assert res.json() == {"operation": None}
+
+
+def test_api_last_operation_after_create(client, db_path):
+    from backend.tools import create_schedule
+
+    title = "周会准备"
+    create_schedule(
+        title=title,
+        start_time="2026-09-07T10:00:00",
+        db_path=db_path,
+    )
+
+    res = client.get("/api/last-operation")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["operation"]["kind"] == "create"
+    assert body["operation"]["summary"] == f"添加了「{title}」"
+    assert body["operation"]["created_at"]
+
+
+def test_api_last_operation_after_undo_create(client, db_path):
+    from backend.tools import create_schedule
+
+    create_schedule(
+        title="临时",
+        start_time="2026-09-07T11:00:00",
+        db_path=db_path,
+    )
+    assert client.post("/api/undo").status_code == 200
+
+    res = client.get("/api/last-operation")
+    assert res.status_code == 200
+    assert res.json() == {"operation": None}
+
+
+def test_api_last_operation_batch_delete(client, db_path):
+    from backend.tools import delete_schedule
+
+    conn = db.connect(db_path)
+    try:
+        with conn:
+            a = db.insert_schedule(
+                conn,
+                title="A",
+                start_time="2026-09-01T08:00:00",
+            )
+            b = db.insert_schedule(
+                conn,
+                title="B",
+                start_time="2026-09-01T09:00:00",
+            )
+            id_a, id_b = a["id"], b["id"]
+    finally:
+        conn.close()
+
+    deleted = delete_schedule(
+        [id_a, id_b],
+        confirm_batch=True,
+        db_path=db_path,
+    )
+    assert deleted["ok"] is True
+
+    res = client.get("/api/last-operation")
+    assert res.status_code == 200
+    op = res.json()["operation"]
+    assert op["kind"] == "delete"
+    assert op["summary"] == "删除了 2 条日程"
+
+
 def test_api_undo_removes_last_schedule(client, db_path):
     try:
         from backend.tools import create_schedule
@@ -377,3 +450,166 @@ def test_api_undo_returns_full_visible_schedules(client, db_path):
     assert "晨会" in titles
     assert seeded_id in ids
     assert created_id not in ids
+
+
+def test_chat_without_session_id_stores_on_default(client, db_path, gateway_patches):
+    reply = "默认会话回复"
+
+    async def stream_chat(settings, messages, tools=None, *, client=None):
+        yield ContentDelta(text=reply)
+        yield TurnComplete(content=reply, reasoning_content=None, tool_calls=[])
+
+    gateway_patches.side_effect = stream_chat
+
+    res = client.post(
+        "/api/chat",
+        json={
+            "message": "你好默认",
+            "current_datetime": "2026-09-04T12:00:00",
+        },
+    )
+    assert res.status_code == 200
+    assert parse_sse(res.text)[-1]["reply"] == reply
+
+    conn = db.connect(db_path)
+    try:
+        default_msgs = db.list_messages(conn, "default", limit=10)
+        other_msgs = db.list_messages(conn, "s-other", limit=10)
+    finally:
+        conn.close()
+    assert len(default_msgs) == 2
+    assert default_msgs[0]["content"] == "你好默认"
+    assert other_msgs == []
+
+
+def test_chat_with_session_id_isolated_history(client, db_path, gateway_patches):
+    first_reply = "其它会话助手回复"
+    user_text = "这是另一条会话的第一轮用户消息"
+
+    async def stream_first(settings, messages, tools=None, *, client=None):
+        yield ContentDelta(text=first_reply)
+        yield TurnComplete(content=first_reply, reasoning_content=None, tool_calls=[])
+
+    gateway_patches.side_effect = stream_first
+
+    res1 = client.post(
+        "/api/chat",
+        json={
+            "message": user_text,
+            "current_datetime": "2026-09-04T12:00:00",
+            "session_id": "s-other",
+        },
+    )
+    assert res1.status_code == 200
+    assert parse_sse(res1.text)[-1]["reply"] == first_reply
+
+    captured_messages: list[dict] = []
+
+    async def stream_second(settings, messages, tools=None, *, client=None):
+        captured_messages.extend(messages)
+        yield ContentDelta(text="续聊")
+        yield TurnComplete(content="续聊", reasoning_content=None, tool_calls=[])
+
+    gateway_patches.side_effect = stream_second
+
+    res2 = client.post(
+        "/api/chat",
+        json={
+            "message": "第二轮",
+            "current_datetime": "2026-09-05T08:30:00",
+            "session_id": "s-other",
+        },
+    )
+    assert res2.status_code == 200
+    assistant_msgs = [m for m in captured_messages if m.get("role") == "assistant"]
+    assert any(m.get("content") == first_reply for m in assistant_msgs)
+
+    conn = db.connect(db_path)
+    try:
+        default_msgs = db.list_messages(conn, "default", limit=10)
+    finally:
+        conn.close()
+    assert default_msgs == []
+
+
+def test_api_sessions_lists_other_session_with_title(client, db_path, gateway_patches):
+    user_text = "周日团建讨论"
+
+    async def stream_chat(settings, messages, tools=None, *, client=None):
+        yield ContentDelta(text="好的")
+        yield TurnComplete(content="好的", reasoning_content=None, tool_calls=[])
+
+    gateway_patches.side_effect = stream_chat
+
+    client.post(
+        "/api/chat",
+        json={
+            "message": user_text,
+            "current_datetime": "2026-09-04T12:00:00",
+            "session_id": "s-other",
+        },
+    )
+
+    res = client.get("/api/sessions")
+    assert res.status_code == 200
+    sessions = res.json()["sessions"]
+    other = next(s for s in sessions if s["session_id"] == "s-other")
+    assert other["title"] == user_text[:24]
+    assert other["updated_at"]
+
+
+def test_api_session_messages_returns_ordered_pair(client, db_path, gateway_patches):
+    user_text = "查一下明天"
+    reply = "明天有空"
+
+    async def stream_chat(settings, messages, tools=None, *, client=None):
+        yield ContentDelta(text=reply)
+        yield TurnComplete(content=reply, reasoning_content=None, tool_calls=[])
+
+    gateway_patches.side_effect = stream_chat
+
+    client.post(
+        "/api/chat",
+        json={
+            "message": user_text,
+            "current_datetime": "2026-09-04T12:00:00",
+            "session_id": "s-other",
+        },
+    )
+
+    res = client.get("/api/sessions/s-other/messages")
+    assert res.status_code == 200
+    msgs = res.json()["messages"]
+    assert [m["role"] for m in msgs if m["role"] in ("user", "assistant")] == [
+        "user",
+        "assistant",
+    ]
+    assert msgs[0]["content"] == user_text
+    assert msgs[1]["content"] == reply
+
+
+def test_api_undo_with_session_id_writes_other_not_default(client, db_path):
+    from backend.tools import create_schedule
+
+    create_schedule(
+        title="临时会议",
+        start_time="2026-09-07T14:00:00",
+        db_path=db_path,
+    )
+
+    res = client.post("/api/undo", json={"session_id": "s-other"})
+    assert res.status_code == 200
+
+    conn = db.connect(db_path)
+    try:
+        default_msgs = db.list_messages(conn, "default", limit=10)
+        other_msgs = db.list_messages(conn, "s-other", limit=10)
+    finally:
+        conn.close()
+
+    assert default_msgs == []
+    assert len(other_msgs) == 2
+    assert other_msgs[0]["role"] == "user"
+    assert other_msgs[0]["content"] == "撤销刚才的操作"
+    assert other_msgs[1]["role"] == "assistant"
+    assert other_msgs[1]["content"] == "已撤销最近一次操作，相关日程已恢复。"

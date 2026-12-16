@@ -55,8 +55,90 @@ def api_memory() -> dict:
     return {"memory": read_memory()}
 
 
+@app.get("/api/sessions")
+def api_sessions() -> dict:
+    db.init_db()
+    conn = db.connect()
+    try:
+        sessions = db.list_sessions(conn)
+    finally:
+        conn.close()
+    return {"sessions": sessions}
+
+
+@app.get("/api/sessions/{session_id}/messages")
+def api_session_messages(session_id: str) -> dict:
+    db.init_db()
+    conn = db.connect()
+    try:
+        messages = db.list_session_messages(conn, session_id)
+    finally:
+        conn.close()
+    return {"messages": messages}
+
+
+def _schedule_title_from_log(log: dict) -> str:
+    state = log.get("after_state") or log.get("before_state")
+    if isinstance(state, dict) and state.get("title"):
+        return str(state["title"])
+    return "一条日程"
+
+
+def _operation_api_payload(logs: list[dict]) -> dict:
+    newest = max(logs, key=lambda row: row["id"])
+    created_at = newest["created_at"]
+    kinds = {log.get("operation") for log in logs}
+    n = len(logs)
+
+    if n == 1:
+        kind = newest["operation"]
+        title = _schedule_title_from_log(newest)
+        if kind == "create":
+            summary = f"添加了「{title}」"
+        elif kind == "update":
+            summary = f"修改了「{title}」"
+        else:
+            summary = f"删除了「{title}」"
+    elif len(kinds) > 1:
+        kind = newest["operation"]
+        summary = f"处理了 {n} 条日程"
+    else:
+        kind = next(iter(kinds))
+        if kind == "create":
+            summary = f"添加了 {n} 条日程"
+        elif kind == "update":
+            summary = f"修改了 {n} 条日程"
+        else:
+            summary = f"删除了 {n} 条日程"
+
+    return {"kind": kind, "summary": summary, "created_at": created_at}
+
+
+@app.get("/api/last-operation")
+def api_last_operation() -> dict:
+    db.init_db()
+    conn = db.connect()
+    try:
+        logs = db.operation_logs_for_latest_group(conn)
+    finally:
+        conn.close()
+    if not logs:
+        return {"operation": None}
+    return {"operation": _operation_api_payload(logs)}
+
+
 @app.post("/api/undo", response_model=None)
-def api_undo():
+async def api_undo(request: Request):
+    session_id = "default"
+    try:
+        body = await request.json()
+        if isinstance(body, dict):
+            sid = body.get("session_id")
+            if isinstance(sid, str) and sid:
+                session_id = sid
+    except Exception:
+        pass
+
     result = undo_last_operation()
     if not result.get("ok"):
         return JSONResponse(
@@ -74,13 +156,13 @@ def api_undo():
         with conn:
             db.insert_message(
                 conn,
-                session_id="default",
+                session_id=session_id,
                 role="user",
                 content="撤销刚才的操作",
             )
             db.insert_message(
                 conn,
-                session_id="default",
+                session_id=session_id,
                 role="assistant",
                 content="已撤销最近一次操作，相关日程已恢复。",
                 reasoning_content="",
@@ -118,9 +200,14 @@ async def api_chat(request: Request):
     if not isinstance(current_datetime, str):
         return _chat_validation_error("current_datetime")
 
+    session_id = "default"
+    raw_session = body.get("session_id")
+    if isinstance(raw_session, str) and raw_session:
+        session_id = raw_session
+
     async def event_stream():
         try:
-            async for event in run_turn(message, current_datetime):
+            async for event in run_turn(message, current_datetime, session_id=session_id):
                 yield encode_sse(event)
         except Exception:
             yield encode_sse({"type": "error", "message": _CHAT_STREAM_ERROR})

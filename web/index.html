@@ -103,7 +103,7 @@
 
     .main {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 220px 1fr 1fr;
       gap: 0;
       flex: 1;
       min-height: 0;
@@ -120,6 +120,81 @@
       flex-direction: column;
       min-height: 0;
       background: var(--surface);
+    }
+
+    .column--history {
+      background: var(--trace-bg);
+      border-right: 1px solid var(--border);
+    }
+
+    .history-toolbar {
+      padding: 0.65rem;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .history-toolbar button {
+      width: 100%;
+      padding: 0.45rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font: inherit;
+      font-size: 0.875rem;
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .history-toolbar button:hover {
+      background: var(--bg);
+    }
+
+    .history-toolbar button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .session-list {
+      list-style: none;
+      margin: 0;
+      padding: 0.35rem;
+      overflow-y: auto;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .session-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: none;
+      background: transparent;
+      padding: 0.5rem 0.65rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font: inherit;
+      color: var(--text);
+    }
+
+    .session-item:hover:not(:disabled) {
+      background: var(--border);
+    }
+
+    .session-item.is-active {
+      background: var(--user-bubble);
+      font-weight: 500;
+    }
+
+    .session-item:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .session-item-title {
+      font-size: 0.875rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .column--chat {
@@ -284,36 +359,42 @@
       gap: 1.5rem;
     }
 
-    .panel-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem;
-      margin-bottom: 0.65rem;
-    }
-
-    .panel-header h2 {
-      margin: 0;
+    .panel > h2 {
+      margin: 0 0 0.65rem;
       font-size: 1rem;
       font-weight: 600;
     }
 
-    .panel-header button {
+    .undo-operation-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .undo-summary {
+      margin: 0;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .undo-operation-card button {
       padding: 0.4rem 0.65rem;
       border: 1px solid var(--border);
       border-radius: 6px;
       font: inherit;
-      background: var(--bg);
+      background: var(--surface);
       color: var(--text);
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
     }
 
-    .panel-header button:hover {
+    .undo-operation-card button:hover:not(:disabled) {
       background: var(--border);
     }
 
-    .panel-header button:disabled {
+    .undo-operation-card button:disabled {
       opacity: 0.55;
       cursor: not-allowed;
     }
@@ -442,8 +523,14 @@
     </header>
 
     <div class="main">
+      <section class="column column--history" aria-label="历史对话">
+        <div class="history-toolbar">
+          <button type="button" id="new-session-btn">新对话</button>
+        </div>
+        <ul class="session-list" id="session-list"></ul>
+      </section>
+
       <section class="column column--chat" aria-label="对话">
-        <div class="column-header">对话</div>
         <div class="transcript" id="transcript"></div>
         <form class="composer" id="composer-form">
           <input
@@ -459,12 +546,16 @@
       <section class="column" aria-label="今日安排与笔记">
         <div class="sidebar">
           <div class="panel" id="schedules-panel">
-            <div class="panel-header">
-              <h2>今日安排</h2>
-              <button type="button" id="undo-btn">撤销</button>
-            </div>
+            <h2>今日安排</h2>
             <p class="empty-hint" id="schedules-empty">今日暂无安排</p>
             <ul class="schedule-list hidden" id="schedules-list"></ul>
+          </div>
+
+          <div class="panel" id="undo-panel">
+            <div class="undo-operation-card schedule-card">
+              <p class="undo-summary" id="undo-summary">还没有可撤销的操作</p>
+              <button type="button" id="undo-btn" disabled>撤销</button>
+            </div>
           </div>
 
           <div class="panel" id="memory-panel">
@@ -483,6 +574,7 @@
       const messageInput = document.getElementById("message-input");
       const sendBtn = document.getElementById("send-btn");
       const undoBtn = document.getElementById("undo-btn");
+      const undoSummaryEl = document.getElementById("undo-summary");
       const composerForm = document.getElementById("composer-form");
       const baselineInput = document.getElementById("baseline-datetime");
       const baselinePrevDayBtn = document.getElementById("baseline-prev-day");
@@ -491,9 +583,13 @@
       const schedulesList = document.getElementById("schedules-list");
       const memoryEmpty = document.getElementById("memory-empty");
       const memoryContent = document.getElementById("memory-content");
+      const sessionListEl = document.getElementById("session-list");
+      const newSessionBtn = document.getElementById("new-session-btn");
 
       let streaming = false;
       let cachedSchedules = [];
+      let activeSessionId = null;
+      let cachedSessions = [];
 
       const BASELINE_VALUE_RE =
         /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2}))?$/;
@@ -598,6 +694,124 @@
         streaming = on;
         sendBtn.disabled = on;
         undoBtn.disabled = on;
+        newSessionBtn.disabled = on;
+        updateSessionListUi();
+      }
+
+      function newSessionId() {
+        if (typeof crypto !== "undefined" && crypto.randomUUID) {
+          return crypto.randomUUID();
+        }
+        return "s-" + String(Date.now());
+      }
+
+      function clearTranscript() {
+        transcriptEl.innerHTML = "";
+      }
+
+      function renderTranscriptFromMessages(messages) {
+        clearTranscript();
+        if (!Array.isArray(messages)) return;
+        messages.forEach(function (m) {
+          if (!m || (m.role !== "user" && m.role !== "assistant")) return;
+          const text = m.content != null ? String(m.content) : "";
+          if (m.role === "user") {
+            addUserBubble(text);
+          } else {
+            addAssistantBubble(text);
+          }
+        });
+      }
+
+      function updateSessionListUi() {
+        sessionListEl.innerHTML = "";
+        cachedSessions.forEach(function (s) {
+          if (!s || !s.session_id) return;
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "session-item";
+          if (s.session_id === activeSessionId) {
+            btn.classList.add("is-active");
+          }
+          btn.disabled = streaming;
+          const title = document.createElement("span");
+          title.className = "session-item-title";
+          title.textContent = s.title || "新对话";
+          btn.appendChild(title);
+          btn.addEventListener("click", function () {
+            if (streaming) return;
+            if (s.session_id === activeSessionId) return;
+            selectSession(s.session_id);
+          });
+          li.appendChild(btn);
+          sessionListEl.appendChild(li);
+        });
+      }
+
+      async function fetchSessions() {
+        try {
+          const res = await fetch("/api/sessions");
+          if (!res.ok) return null;
+          const data = await res.json();
+          return Array.isArray(data.sessions) ? data.sessions : [];
+        } catch (_e) {
+          return null;
+        }
+      }
+
+      async function reloadSessionList() {
+        const sessions = await fetchSessions();
+        if (sessions === null) return;
+        cachedSessions = sessions;
+        updateSessionListUi();
+      }
+
+      async function loadSessionMessages(sessionId) {
+        try {
+          const res = await fetch(
+            "/api/sessions/" + encodeURIComponent(sessionId) + "/messages"
+          );
+          if (!res.ok) return;
+          const data = await res.json();
+          renderTranscriptFromMessages(data.messages);
+        } catch (_e) {
+          /* keep transcript */
+        }
+      }
+
+      async function selectSession(sessionId) {
+        if (streaming) return;
+        activeSessionId = sessionId;
+        updateSessionListUi();
+        await loadSessionMessages(sessionId);
+      }
+
+      function startNewSession() {
+        if (streaming) return;
+        activeSessionId = newSessionId();
+        clearTranscript();
+        updateSessionListUi();
+        messageInput.focus();
+      }
+
+      async function initSessions() {
+        const sessions = await fetchSessions();
+        if (sessions === null) {
+          activeSessionId = newSessionId();
+          cachedSessions = [];
+          updateSessionListUi();
+          return;
+        }
+        cachedSessions = sessions;
+        if (sessions.length > 0) {
+          activeSessionId = sessions[0].session_id;
+          updateSessionListUi();
+          await loadSessionMessages(activeSessionId);
+        } else {
+          activeSessionId = newSessionId();
+          updateSessionListUi();
+        }
       }
 
       function appendTranscriptChild(el) {
@@ -827,6 +1041,25 @@
         }
       }
 
+      async function loadLastOperation() {
+        try {
+          const res = await fetch("/api/last-operation");
+          if (!res.ok) return;
+          const data = await res.json();
+          const op = data.operation;
+          if (!op) {
+            undoSummaryEl.textContent = "还没有可撤销的操作";
+            undoBtn.disabled = true;
+            return;
+          }
+          undoSummaryEl.textContent =
+            typeof op.summary === "string" ? op.summary : "还没有可撤销的操作";
+          undoBtn.disabled = streaming;
+        } catch (_e) {
+          /* keep summary and button state */
+        }
+      }
+
       async function refreshBoardAfterFailure() {
         try {
           const [schedRes, memRes] = await Promise.all([
@@ -838,6 +1071,7 @@
           const memData = await memRes.json();
           setScheduleCache(schedData.schedules);
           renderMemory(memData.memory);
+          await loadLastOperation();
         } catch (_e) {
           /* keep schedule cache and notes unchanged */
         }
@@ -1042,6 +1276,8 @@
             if (Array.isArray(event.candidates) && event.candidates.length > 0) {
               appendCandidateCards(ctx.turn, event.candidates);
             }
+            reloadSessionList();
+            loadLastOperation();
             return true;
 
           case "error":
@@ -1086,6 +1322,7 @@
             body: JSON.stringify({
               message: message,
               current_datetime: normalizeCurrentDatetime(baselineInput.value),
+              session_id: activeSessionId,
             }),
           });
 
@@ -1130,6 +1367,7 @@
           await refreshBoardAfterFailure();
         } finally {
           setStreaming(false);
+          loadLastOperation();
           messageInput.focus();
         }
       }
@@ -1137,19 +1375,29 @@
       async function requestUndo() {
         if (streaming) return;
         try {
-          const res = await fetch("/api/undo", { method: "POST" });
-          if (res.status === 404) return;
+          const res = await fetch("/api/undo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: activeSessionId }),
+          });
+          if (res.status === 404) {
+            await loadLastOperation();
+            return;
+          }
           if (!res.ok) return;
           const data = await res.json();
           addUserBubble("撤销刚才的操作");
           addAssistantBubble("已撤销最近一次操作，相关日程已恢复。");
           setScheduleCache(data.schedules);
+          reloadSessionList();
+          await loadLastOperation();
         } catch (_e) {
           /* keep transcript and schedule cache unchanged */
         }
       }
 
       undoBtn.addEventListener("click", requestUndo);
+      newSessionBtn.addEventListener("click", startNewSession);
 
       composerForm.addEventListener("submit", function (e) {
         e.preventDefault();
@@ -1192,8 +1440,10 @@
         stepBaselineDay(1);
       });
 
+      initSessions();
       loadSchedules();
       loadMemory();
+      loadLastOperation();
     })();
   </script>
 </body>

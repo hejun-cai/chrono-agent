@@ -125,11 +125,13 @@ async def test_list_then_update_only_after_observation(db_path, memory_path):
 
     original_execute = tools_mod.execute_tool
 
-    def tracking_execute(name, arguments, *, db_path=None):
+    def tracking_execute(name, arguments, *, db_path=None, memory_path=None):
         nonlocal update_started_before_list_obs
         if name == "update_schedule" and not list_obs_seen:
             update_started_before_list_obs = True
-        return original_execute(name, arguments, db_path=db_path)
+        return original_execute(
+            name, arguments, db_path=db_path, memory_path=memory_path
+        )
 
     with patch.object(agent_mod, "execute_tool", side_effect=tracking_execute):
         async for ev in run_turn(

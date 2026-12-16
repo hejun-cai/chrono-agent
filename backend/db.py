@@ -307,6 +307,61 @@ def insert_message(
     return dict(row)
 
 
+def _format_session_title(raw: str | None) -> str:
+    if raw is None:
+        return "新对话"
+    text = " ".join(raw.strip().split())
+    if not text:
+        return "新对话"
+    if len(text) > 24:
+        return text[:24]
+    return text
+
+
+def list_sessions(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT session_id, MAX(id) AS max_id, MAX(created_at) AS updated_at
+        FROM messages
+        GROUP BY session_id
+        ORDER BY max_id DESC
+        """
+    ).fetchall()
+    sessions: list[dict] = []
+    for row in rows:
+        sid = row["session_id"]
+        first_user = conn.execute(
+            """
+            SELECT content FROM messages
+            WHERE session_id = ? AND role = 'user'
+            ORDER BY id ASC
+            LIMIT 1
+            """,
+            (sid,),
+        ).fetchone()
+        content = first_user["content"] if first_user is not None else None
+        sessions.append(
+            {
+                "session_id": sid,
+                "title": _format_session_title(content),
+                "updated_at": row["updated_at"],
+            }
+        )
+    return sessions
+
+
+def list_session_messages(conn: sqlite3.Connection, session_id: str) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT role, content FROM messages
+        WHERE session_id = ?
+        ORDER BY id ASC
+        """,
+        (session_id,),
+    ).fetchall()
+    return [{"role": r["role"], "content": r["content"]} for r in rows]
+
+
 def list_messages(
     conn: sqlite3.Connection,
     session_id: str,
@@ -372,6 +427,20 @@ def latest_operation_log(conn: sqlite3.Connection) -> dict | None:
     if row is None:
         return None
     return _operation_log_row_to_dict(row)
+
+
+def operation_logs_for_latest_group(conn: sqlite3.Connection) -> list[dict]:
+    latest = latest_operation_log(conn)
+    if latest is None:
+        return []
+    gid = latest.get("group_id")
+    if not gid:
+        return [latest]
+    rows = conn.execute(
+        "SELECT * FROM operation_logs WHERE group_id = ? ORDER BY id ASC",
+        (gid,),
+    ).fetchall()
+    return [_operation_log_row_to_dict(r) for r in rows]
 
 
 def restore_schedule_from_log(conn: sqlite3.Connection, log_id: int) -> dict:
