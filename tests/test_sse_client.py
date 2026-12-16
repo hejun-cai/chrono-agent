@@ -26,6 +26,21 @@ def test_index_no_early_cancel() -> None:
     assert "streamState.terminalSeen" in html
 
 
+def test_index_failure_board_refresh() -> None:
+    html = Path(__file__).resolve().parent.parent.joinpath("web", "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert "请求失败，请稍后重试。" in html
+    assert "网络异常，请检查连接后重试。" in html
+    assert "连接中断，已经执行的操作已保留。" in html
+    fn_start = html.index("async function refreshBoardAfterFailure")
+    fn_end = html.index("function createAssistantTurn", fn_start)
+    refresh_fn = html[fn_start:fn_end]
+    assert 'fetch("/api/schedules")' in refresh_fn
+    assert 'fetch("/api/memory")' in refresh_fn
+    assert "refreshBoardAfterFailure" in html
+
+
 def test_split_chunk_buffer() -> None:
     chunks = [
         'data: {"type":"text_delta","channel":"thought","step":0,"text":"a"}\n\n',

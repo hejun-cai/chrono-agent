@@ -198,17 +198,24 @@ def test_chat_create_then_gateway_error_keeps_create(client, db_path, gateway_pa
     create_args = {
         "title": "HTTP测试会议",
         "start_time": "2026-09-07T14:00:00",
+        "end_time": "2026-09-07T15:00:00",
     }
 
     async def stream_chat(settings, messages, tools=None, *, client=None):
         nonlocal call_idx
         if call_idx == 0:
             call_idx += 1
+            yield ToolCallComplete(id="tc0", name="list_schedules", arguments={})
             yield ToolCallComplete(id="tc1", name="create_schedule", arguments=create_args)
             yield TurnComplete(
                 content="",
                 reasoning_content=None,
                 tool_calls=[
+                    {
+                        "id": "tc0",
+                        "type": "function",
+                        "function": {"name": "list_schedules", "arguments": "{}"},
+                    },
                     {
                         "id": "tc1",
                         "type": "function",
@@ -216,7 +223,7 @@ def test_chat_create_then_gateway_error_keeps_create(client, db_path, gateway_pa
                             "name": "create_schedule",
                             "arguments": json.dumps(create_args, ensure_ascii=False),
                         },
-                    }
+                    },
                 ],
             )
         raise GatewayError("second call failed")
@@ -294,3 +301,79 @@ def test_api_undo_removes_last_schedule(client, db_path):
 
     listed = client.get("/api/schedules").json()["schedules"]
     assert all(s["id"] != created["schedule"]["id"] for s in listed)
+
+
+def test_api_undo_writes_synthetic_messages(client, db_path):
+    from backend.tools import create_schedule
+
+    create_schedule(
+        title="临时会议",
+        start_time="2026-09-07T14:00:00",
+        db_path=db_path,
+    )
+
+    res = client.post("/api/undo")
+    assert res.status_code == 200
+
+    conn = db.connect(db_path)
+    try:
+        msgs = db.list_messages(conn, "default", limit=10)
+    finally:
+        conn.close()
+
+    assert len(msgs) == 2
+    assert msgs[0]["role"] == "user"
+    assert msgs[0]["content"] == "撤销刚才的操作"
+    assert msgs[0]["session_id"] == "default"
+    assert msgs[1]["role"] == "assistant"
+    assert msgs[1]["content"] == "已撤销最近一次操作，相关日程已恢复。"
+    assert msgs[1]["reasoning_content"] == ""
+    trace = json.loads(msgs[1]["trace_json"])
+    assert len(trace["tools"]) == 1
+    assert trace["tools"][0]["name"] == "undo_last_operation"
+    obs = json.loads(trace["tools"][0]["observation"])
+    assert obs.get("ok") is True
+
+
+def test_api_undo_404_writes_no_messages(client, db_path):
+    res = client.post("/api/undo")
+    assert res.status_code == 404
+
+    conn = db.connect(db_path)
+    try:
+        msgs = db.list_messages(conn, "default", limit=10)
+    finally:
+        conn.close()
+    assert msgs == []
+
+
+def test_api_undo_returns_full_visible_schedules(client, db_path):
+    from backend.tools import create_schedule
+
+    conn = db.connect(db_path)
+    try:
+        with conn:
+            seeded = db.insert_schedule(
+                conn,
+                title="晨会",
+                start_time="2026-09-05T09:00:00",
+            )
+            seeded_id = seeded["id"]
+    finally:
+        conn.close()
+
+    created = create_schedule(
+        title="临时会议",
+        start_time="2026-09-07T14:00:00",
+        db_path=db_path,
+    )
+    assert created.get("ok"), created
+    created_id = created["schedule"]["id"]
+
+    res = client.post("/api/undo")
+    assert res.status_code == 200
+    titles = {s["title"] for s in res.json()["schedules"]}
+    ids = {s["id"] for s in res.json()["schedules"]}
+    assert "晨会" in titles
+    assert seeded_id in ids
+    assert created_id not in ids

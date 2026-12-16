@@ -86,6 +86,21 @@
       background: var(--bg);
     }
 
+    .baseline-field button {
+      padding: 0.4rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font: inherit;
+      background: var(--bg);
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .baseline-field button:hover {
+      background: var(--border);
+    }
+
     .main {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -269,10 +284,72 @@
       gap: 1.5rem;
     }
 
-    .panel h2 {
-      margin: 0 0 0.65rem;
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.65rem;
+    }
+
+    .panel-header h2 {
+      margin: 0;
       font-size: 1rem;
       font-weight: 600;
+    }
+
+    .panel-header button {
+      padding: 0.4rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font: inherit;
+      background: var(--bg);
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .panel-header button:hover {
+      background: var(--border);
+    }
+
+    .panel-header button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .candidate-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      margin-top: 0.5rem;
+    }
+
+    .candidate-card {
+      padding: 0.65rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--bg);
+      font: inherit;
+      text-align: left;
+      color: inherit;
+      cursor: pointer;
+      width: 100%;
+    }
+
+    .candidate-card:hover {
+      border-color: var(--accent);
+      background: var(--surface);
+    }
+
+    .candidate-card .title {
+      font-weight: 600;
+      margin-bottom: 0.2rem;
+    }
+
+    .candidate-card .meta {
+      font-size: 0.8125rem;
+      color: var(--text-muted);
     }
 
     .empty-hint {
@@ -336,12 +413,12 @@
       <div class="baseline-field">
         <label for="baseline-datetime">基准时间</label>
         <input
-          type="text"
+          type="datetime-local"
           id="baseline-datetime"
-          value="2026-09-04T09:00:00"
+          value="2026-09-04T09:00"
           autocomplete="off"
-          spellcheck="false"
         />
+        <button type="button" id="baseline-next-day">下一天</button>
       </div>
     </header>
 
@@ -363,7 +440,10 @@
       <section class="column" aria-label="今日安排与笔记">
         <div class="sidebar">
           <div class="panel" id="schedules-panel">
-            <h2>今日安排</h2>
+            <div class="panel-header">
+              <h2>今日安排</h2>
+              <button type="button" id="undo-btn">撤销</button>
+            </div>
             <p class="empty-hint" id="schedules-empty">今日暂无安排</p>
             <ul class="schedule-list hidden" id="schedules-list"></ul>
           </div>
@@ -383,18 +463,113 @@
       const transcriptEl = document.getElementById("transcript");
       const messageInput = document.getElementById("message-input");
       const sendBtn = document.getElementById("send-btn");
+      const undoBtn = document.getElementById("undo-btn");
       const composerForm = document.getElementById("composer-form");
       const baselineInput = document.getElementById("baseline-datetime");
+      const baselineNextDayBtn = document.getElementById("baseline-next-day");
       const schedulesEmpty = document.getElementById("schedules-empty");
       const schedulesList = document.getElementById("schedules-list");
       const memoryEmpty = document.getElementById("memory-empty");
       const memoryContent = document.getElementById("memory-content");
 
       let streaming = false;
+      let cachedSchedules = [];
+
+      const BASELINE_VALUE_RE =
+        /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2}))?$/;
+
+      function parseBaselineValue(value) {
+        const m = BASELINE_VALUE_RE.exec(String(value).trim());
+        if (!m) return null;
+        return {
+          date: m[1],
+          time: m[2],
+          seconds: m[3] !== undefined ? m[3] : null,
+        };
+      }
+
+      function formatBaselineInput(parsed) {
+        let t = parsed.time;
+        if (parsed.seconds !== null) {
+          t += ":" + parsed.seconds;
+        }
+        return parsed.date + "T" + t;
+      }
+
+      function daysInMonth(year, month) {
+        if (month === 2) {
+          const leap =
+            (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+          return leap ? 29 : 28;
+        }
+        if (month === 4 || month === 6 || month === 9 || month === 11) {
+          return 30;
+        }
+        return 31;
+      }
+
+      function addOneCalendarDay(dateStr) {
+        const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+        if (!parts) return null;
+        let y = parseInt(parts[1], 10);
+        let mo = parseInt(parts[2], 10);
+        let d = parseInt(parts[3], 10);
+        d += 1;
+        const dim = daysInMonth(y, mo);
+        if (d > dim) {
+          d = 1;
+          mo += 1;
+          if (mo > 12) {
+            mo = 1;
+            y += 1;
+          }
+        }
+        return (
+          String(y).padStart(4, "0") +
+          "-" +
+          String(mo).padStart(2, "0") +
+          "-" +
+          String(d).padStart(2, "0")
+        );
+      }
+
+      function normalizeCurrentDatetime(value) {
+        const parsed = parseBaselineValue(value);
+        if (!parsed) return String(value);
+        const sec = parsed.seconds !== null ? parsed.seconds : "00";
+        return parsed.date + "T" + parsed.time + ":" + sec;
+      }
+
+      function dateFromStartTime(start) {
+        if (!start || typeof start !== "string") return null;
+        if (start.length >= 10 && /^\d{4}-\d{2}-\d{2}/.test(start)) {
+          return start.slice(0, 10);
+        }
+        return null;
+      }
+
+      function setScheduleCache(rows) {
+        cachedSchedules = Array.isArray(rows) ? rows.slice() : [];
+        refreshTodayPanel();
+      }
+
+      function refreshTodayPanel() {
+        const parsed = parseBaselineValue(baselineInput.value);
+        if (!parsed) {
+          renderSchedules([]);
+          return;
+        }
+        const day = parsed.date;
+        const forDay = cachedSchedules.filter(function (r) {
+          return dateFromStartTime(r && r.start_time) === day;
+        });
+        renderSchedules(forDay);
+      }
 
       function setStreaming(on) {
         streaming = on;
         sendBtn.disabled = on;
+        undoBtn.disabled = on;
       }
 
       function appendTranscriptChild(el) {
@@ -407,6 +582,107 @@
         div.className = "bubble bubble--user";
         div.textContent = text;
         appendTranscriptChild(div);
+      }
+
+      function addAssistantBubble(text) {
+        const div = document.createElement("div");
+        div.className = "bubble bubble--assistant";
+        div.textContent = text;
+        appendTranscriptChild(div);
+      }
+
+      function formatCandidateDatetime(iso) {
+        if (!iso || typeof iso !== "string") return "";
+        const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?/.exec(iso);
+        if (m) return m[1] + " " + m[2];
+        return iso;
+      }
+
+      function candidateSentence(row) {
+        if (!row) return "";
+        const start = formatCandidateDatetime(row.start_time);
+        let timePart = start;
+        if (row.end_time) {
+          const startDate =
+            row.start_time && row.start_time.length >= 10
+              ? row.start_time.slice(0, 10)
+              : "";
+          const endDate =
+            row.end_time.length >= 10 ? row.end_time.slice(0, 10) : "";
+          if (endDate && endDate === startDate) {
+            const endOnly = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(row.end_time);
+            timePart = start + "–" + (endOnly ? endOnly[2] : formatCandidateDatetime(row.end_time));
+          } else {
+            timePart = start + "–" + formatCandidateDatetime(row.end_time);
+          }
+        }
+        let sentence = "就这条：" + timePart + " " + (row.title || "");
+        if (row.location) {
+          sentence += "，地点" + row.location;
+        }
+        const participants = Array.isArray(row.participants) ? row.participants : [];
+        if (participants.length > 0) {
+          sentence += "，参与人" + participants.join("、");
+        }
+        return sentence;
+      }
+
+      function candidateCardTimeLabel(row) {
+        if (!row) return "";
+        const start = formatCandidateDatetime(row.start_time);
+        if (!row.end_time) return start;
+        const startDate =
+          row.start_time && row.start_time.length >= 10
+            ? row.start_time.slice(0, 10)
+            : "";
+        const endDate =
+          row.end_time.length >= 10 ? row.end_time.slice(0, 10) : "";
+        if (endDate && endDate === startDate) {
+          const endOnly = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(row.end_time);
+          return start + "–" + (endOnly ? endOnly[2] : formatCandidateDatetime(row.end_time));
+        }
+        return start + "–" + formatCandidateDatetime(row.end_time);
+      }
+
+      function appendCandidateCards(turnEl, rows) {
+        if (!Array.isArray(rows) || rows.length === 0) return;
+        const wrap = document.createElement("div");
+        wrap.className = "candidate-list";
+        rows.forEach(function (row) {
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "candidate-card";
+
+          const titleEl = document.createElement("div");
+          titleEl.className = "title";
+          titleEl.textContent = row.title || "（无标题）";
+          card.appendChild(titleEl);
+
+          const metaParts = [];
+          const timeLabel = candidateCardTimeLabel(row);
+          if (timeLabel) metaParts.push(timeLabel);
+          if (row.location) metaParts.push(row.location);
+          const participants = Array.isArray(row.participants) ? row.participants : [];
+          if (participants.length > 0) metaParts.push(participants.join("、"));
+          if (metaParts.length > 0) {
+            const meta = document.createElement("div");
+            meta.className = "meta";
+            meta.textContent = metaParts.join(" · ");
+            card.appendChild(meta);
+          }
+
+          card.addEventListener("click", function () {
+            if (streaming) return;
+            const msg = candidateSentence(row);
+            if (!msg) return;
+            addUserBubble(msg);
+            sendMessage(msg);
+          });
+
+          wrap.appendChild(card);
+        });
+        turnEl.appendChild(wrap);
+        transcriptEl.scrollTop = transcriptEl.scrollHeight;
       }
 
       function addSystemMessage(text) {
@@ -492,7 +768,7 @@
           const res = await fetch("/api/schedules");
           if (!res.ok) return;
           const data = await res.json();
-          renderSchedules(data.schedules);
+          setScheduleCache(data.schedules);
         } catch (_e) {
           /* keep empty hint */
         }
@@ -506,6 +782,22 @@
           renderMemory(data.memory);
         } catch (_e) {
           /* keep empty hint */
+        }
+      }
+
+      async function refreshBoardAfterFailure() {
+        try {
+          const [schedRes, memRes] = await Promise.all([
+            fetch("/api/schedules"),
+            fetch("/api/memory"),
+          ]);
+          if (!schedRes.ok || !memRes.ok) return;
+          const schedData = await schedRes.json();
+          const memData = await memRes.json();
+          setScheduleCache(schedData.schedules);
+          renderMemory(memData.memory);
+        } catch (_e) {
+          /* keep schedule cache and notes unchanged */
         }
       }
 
@@ -700,16 +992,22 @@
             }
             ctx.finishTurn();
             if (event.schedules !== undefined) {
-              renderSchedules(event.schedules);
+              setScheduleCache(event.schedules);
             }
             if (event.memory !== undefined) {
               renderMemory(event.memory);
+            }
+            if (Array.isArray(event.candidates) && event.candidates.length > 0) {
+              appendCandidateCards(ctx.turn, event.candidates);
             }
             return true;
 
           case "error":
             if (terminalAlready) return true;
-            if (streamState) streamState.terminalSeen = true;
+            if (streamState) {
+              streamState.terminalSeen = true;
+              streamState.refreshBoard = true;
+            }
             addSystemMessage(
               typeof event.message === "string" ? event.message : "发生错误。"
             );
@@ -737,7 +1035,7 @@
       async function sendMessage(message) {
         setStreaming(true);
         const ctx = createAssistantTurn();
-        const streamState = { terminalSeen: false };
+        const streamState = { terminalSeen: false, refreshBoard: false };
 
         try {
           const res = await fetch("/api/chat", {
@@ -745,13 +1043,14 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               message: message,
-              current_datetime: baselineInput.value,
+              current_datetime: normalizeCurrentDatetime(baselineInput.value),
             }),
           });
 
           if (!res.ok || !res.body) {
             addSystemMessage("请求失败，请稍后重试。");
             ctx.finishTurn();
+            await refreshBoardAfterFailure();
             return;
           }
 
@@ -776,16 +1075,39 @@
           });
 
           if (!streamState.terminalSeen) {
+            addSystemMessage("连接中断，已经执行的操作已保留。");
             ctx.finishTurn();
+            streamState.refreshBoard = true;
+          }
+          if (streamState.refreshBoard) {
+            await refreshBoardAfterFailure();
           }
         } catch (_e) {
           addSystemMessage("网络异常，请检查连接后重试。");
           ctx.finishTurn();
+          await refreshBoardAfterFailure();
         } finally {
           setStreaming(false);
           messageInput.focus();
         }
       }
+
+      async function requestUndo() {
+        if (streaming) return;
+        try {
+          const res = await fetch("/api/undo", { method: "POST" });
+          if (res.status === 404) return;
+          if (!res.ok) return;
+          const data = await res.json();
+          addUserBubble("撤销刚才的操作");
+          addAssistantBubble("已撤销最近一次操作，相关日程已恢复。");
+          setScheduleCache(data.schedules);
+        } catch (_e) {
+          /* keep transcript and schedule cache unchanged */
+        }
+      }
+
+      undoBtn.addEventListener("click", requestUndo);
 
       composerForm.addEventListener("submit", function (e) {
         e.preventDefault();
@@ -802,6 +1124,22 @@
           e.preventDefault();
           composerForm.requestSubmit();
         }
+      });
+
+      baselineInput.addEventListener("input", refreshTodayPanel);
+      baselineInput.addEventListener("change", refreshTodayPanel);
+
+      baselineNextDayBtn.addEventListener("click", function () {
+        const parsed = parseBaselineValue(baselineInput.value);
+        if (!parsed) return;
+        const nextDate = addOneCalendarDay(parsed.date);
+        if (!nextDate) return;
+        baselineInput.value = formatBaselineInput({
+          date: nextDate,
+          time: parsed.time,
+          seconds: parsed.seconds,
+        });
+        refreshTodayPanel();
       });
 
       loadSchedules();

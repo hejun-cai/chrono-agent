@@ -32,6 +32,14 @@ _WRITE_TOOLS = frozenset(
     }
 )
 
+_GUARDED_WRITE_TOOLS = frozenset(
+    {"create_schedule", "update_schedule", "delete_schedule"}
+)
+
+_LIST_REQUIRED_ERROR = "本轮尚未查询日程，未写入。"
+_MISSING_END_TIME_ERROR = "缺少结束时间，未写入。"
+_OVERLAP_ERROR = "与已有日程重叠，未写入。"
+
 _DATETIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
 _WEEKDAYS = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
 
@@ -151,6 +159,193 @@ def _yield_validated(event: dict) -> dict:
     return validate_event(event)
 
 
+def _end_time_missing(value: object) -> bool:
+    return value is None or value == ""
+
+
+def _parse_guard_datetime(value: str) -> datetime | None:
+    if not isinstance(value, str) or not _DATETIME_PATTERN.match(value):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _times_overlap(
+    start_a: str,
+    end_a: str | None,
+    start_b: str,
+    end_b: str | None,
+) -> bool:
+    """Return whether two schedule time ranges overlap (half-open intervals)."""
+    if end_a is None:
+        if end_b is None:
+            return start_a == start_b
+        end_b_dt = _parse_guard_datetime(end_b)
+        start_b_dt = _parse_guard_datetime(start_b)
+        point_a = _parse_guard_datetime(start_a)
+        if end_b_dt is None or start_b_dt is None or point_a is None:
+            return False
+        return start_b_dt <= point_a < end_b_dt
+
+    start_a_dt = _parse_guard_datetime(start_a)
+    end_a_dt = _parse_guard_datetime(end_a)
+    if start_a_dt is None or end_a_dt is None:
+        return False
+
+    if end_b is None:
+        point_b = _parse_guard_datetime(start_b)
+        if point_b is None:
+            return False
+        return start_a_dt <= point_b < end_a_dt
+
+    start_b_dt = _parse_guard_datetime(start_b)
+    end_b_dt = _parse_guard_datetime(end_b)
+    if start_b_dt is None or end_b_dt is None:
+        return False
+    return start_a_dt < end_b_dt and start_b_dt < end_a_dt
+
+
+def _conflict_rows_for_create(
+    conn,
+    *,
+    start_time: str,
+    end_time: str,
+) -> list[dict]:
+    conflicts: list[dict] = []
+    for row in db.list_schedules(conn):
+        if _times_overlap(
+            start_time,
+            end_time,
+            row["start_time"],
+            row.get("end_time"),
+        ):
+            conflicts.append(row)
+    return conflicts
+
+
+def _conflict_rows_for_update(
+    conn,
+    *,
+    schedule_id: int,
+    merged_start: str,
+    merged_end: str | None,
+) -> list[dict]:
+    conflicts: list[dict] = []
+    for row in db.list_schedules(conn):
+        if row["id"] == schedule_id:
+            continue
+        if _times_overlap(
+            merged_start,
+            merged_end,
+            row["start_time"],
+            row.get("end_time"),
+        ):
+            conflicts.append(row)
+    return conflicts
+
+
+def _write_guard_block(
+    name: str,
+    arguments: dict,
+    *,
+    listed_ok_this_turn: bool,
+    db_path: str | None,
+) -> dict | None:
+    if name not in _GUARDED_WRITE_TOOLS:
+        return None
+    if not listed_ok_this_turn:
+        return {"ok": False, "error": _LIST_REQUIRED_ERROR}
+
+    if name == "delete_schedule":
+        return None
+
+    if name == "create_schedule":
+        if _end_time_missing(arguments.get("end_time")):
+            return {"ok": False, "error": _MISSING_END_TIME_ERROR}
+        start_time = arguments.get("start_time")
+        end_time = arguments.get("end_time")
+        if not isinstance(start_time, str) or not isinstance(end_time, str):
+            return None
+        if (
+            _parse_guard_datetime(start_time) is None
+            or _parse_guard_datetime(end_time) is None
+        ):
+            return None
+        check_conn = db.connect(db_path)
+        try:
+            conflicts = _conflict_rows_for_create(
+                check_conn, start_time=start_time, end_time=end_time
+            )
+        finally:
+            check_conn.close()
+        if conflicts:
+            return {
+                "ok": False,
+                "error": _OVERLAP_ERROR,
+                "conflicts": conflicts,
+            }
+        return None
+
+    # update_schedule
+    schedule_id = arguments.get("schedule_id")
+    updates = arguments.get("updates")
+    if not isinstance(schedule_id, int) or not isinstance(updates, dict):
+        return None
+
+    check_conn = db.connect(db_path)
+    try:
+        current = db.get_schedule(check_conn, schedule_id)
+        if current is None:
+            return None
+
+        merged_start = (
+            updates["start_time"]
+            if "start_time" in updates
+            else current["start_time"]
+        )
+        merged_end = (
+            updates["end_time"] if "end_time" in updates else current["end_time"]
+        )
+
+        if merged_start == current["start_time"] and merged_end == current["end_time"]:
+            return None
+
+        start_ok = (
+            isinstance(merged_start, str)
+            and _parse_guard_datetime(merged_start) is not None
+        )
+        if not start_ok:
+            return None
+        if merged_end is not None and merged_end != "":
+            if (
+                not isinstance(merged_end, str)
+                or _parse_guard_datetime(merged_end) is None
+            ):
+                return None
+            end_for_overlap: str | None = merged_end
+        else:
+            end_for_overlap = None
+
+        conflicts = _conflict_rows_for_update(
+            check_conn,
+            schedule_id=schedule_id,
+            merged_start=merged_start,
+            merged_end=end_for_overlap,
+        )
+    finally:
+        check_conn.close()
+
+    if conflicts:
+        return {
+            "ok": False,
+            "error": _OVERLAP_ERROR,
+            "conflicts": conflicts,
+        }
+    return None
+
+
 async def run_turn(
     message: str,
     current_datetime: str,
@@ -167,6 +362,7 @@ async def run_turn(
     executed_tools: list[dict] = []
     last_list_candidates: list | None = None
     had_successful_write = False
+    listed_ok_this_turn = False
     reply_text = ""
     last_step_reasoning = ""
     step = 1
@@ -281,12 +477,22 @@ async def run_turn(
                         }
                     )
                     try:
-                        result = await asyncio.to_thread(
-                            execute_tool,
+                        blocked = _write_guard_block(
                             tc.name,
                             tc.arguments,
+                            listed_ok_this_turn=listed_ok_this_turn,
                             db_path=db_path,
                         )
+                        if blocked is not None:
+                            result = blocked
+                        else:
+                            result = await asyncio.to_thread(
+                                execute_tool,
+                                tc.name,
+                                tc.arguments,
+                                db_path=db_path,
+                                memory_path=memory_path,
+                            )
                     except Exception:
                         yield _yield_validated(
                             {"type": "error", "message": _ERROR_MESSAGE}
@@ -306,6 +512,7 @@ async def run_turn(
                     tool_results.append((tc, obs, result))
 
                     if tc.name == "list_schedules" and result.get("ok"):
+                        listed_ok_this_turn = True
                         last_list_candidates = result.get("schedules")
                     if tc.name in _WRITE_TOOLS and result.get("ok"):
                         had_successful_write = True

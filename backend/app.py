@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -62,7 +63,34 @@ def api_undo():
             status_code=404,
             content={"message": result.get("error", "没有可撤销的操作")},
         )
-    return {"schedules": result["schedules"]}
+    db.init_db()
+    conn = db.connect()
+    try:
+        observation = json.dumps(result, ensure_ascii=False)
+        trace = json.dumps(
+            {"tools": [{"name": "undo_last_operation", "observation": observation}]},
+            ensure_ascii=False,
+        )
+        with conn:
+            db.insert_message(
+                conn,
+                session_id="default",
+                role="user",
+                content="撤销刚才的操作",
+            )
+            db.insert_message(
+                conn,
+                session_id="default",
+                role="assistant",
+                content="已撤销最近一次操作，相关日程已恢复。",
+                reasoning_content="",
+                trace_json=trace,
+            )
+            schedules = db.list_schedules(conn)
+            conn.commit()
+    finally:
+        conn.close()
+    return {"schedules": schedules}
 
 
 def _chat_validation_error(field: str) -> JSONResponse:

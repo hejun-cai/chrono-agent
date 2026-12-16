@@ -494,11 +494,19 @@ _DISPATCH: dict[str, Callable[..., dict]] = {
 }
 
 
-def execute_tool(name: str, arguments: dict, *, db_path: str | None = None) -> dict:
+def execute_tool(
+    name: str,
+    arguments: dict,
+    *,
+    db_path: str | None = None,
+    memory_path: str | None = None,
+) -> dict:
     if name not in _DISPATCH:
         return _fail("未知工具")
     fn = _DISPATCH[name]
     args = dict(arguments or {})
     if name == "update_user_memory":
+        if memory_path is not None:
+            args["path"] = memory_path
         return fn(**args)
     return fn(**args, db_path=db_path)

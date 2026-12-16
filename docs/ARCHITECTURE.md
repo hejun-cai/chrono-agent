@@ -3,7 +3,8 @@
 开工边界。产品行为仍以仓库根目录的 [`design.md`](../design.md) 为准。本文件只记录模块、依赖，以及已确认的流式合同。
 
 交互看板：[`docs/workplans/DEMO_KANBAN.html`](workplans/DEMO_KANBAN.html)  
-任务状态（Agent 维护）：[`docs/workplans/DEMO_KANBAN.md`](workplans/DEMO_KANBAN.md)
+任务状态（Agent 维护）：[`docs/workplans/DEMO_KANBAN.md`](workplans/DEMO_KANBAN.md)  
+P3 决策：[`docs/P3_DECISIONS.md`](P3_DECISIONS.md)
 
 `design.md` 里「一轮结束再整包返回 trace」的画法，以本文的流式合同替换。
 

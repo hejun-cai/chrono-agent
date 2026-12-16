@@ -326,31 +326,35 @@ async def test_max_steps_two_create_then_block_update(db_path, memory_path):
         nonlocal call_idx
         if call_idx == 0:
             call_idx += 1
+            create_args = {
+                "title": "会留下",
+                "start_time": "2026-09-13T10:00:00",
+                "end_time": "2026-09-13T11:00:00",
+            }
+            yield ToolCallComplete(
+                id="c_list", name="list_schedules", arguments={}
+            )
             yield ToolCallComplete(
                 id="c1",
                 name="create_schedule",
-                arguments={
-                    "title": "会留下",
-                    "start_time": "2026-09-13T10:00:00",
-                },
+                arguments=create_args,
             )
             yield TurnComplete(
                 content="",
                 tool_calls=[
                     {
+                        "id": "c_list",
+                        "type": "function",
+                        "function": {"name": "list_schedules", "arguments": "{}"},
+                    },
+                    {
                         "id": "c1",
                         "type": "function",
                         "function": {
                             "name": "create_schedule",
-                            "arguments": json.dumps(
-                                {
-                                    "title": "会留下",
-                                    "start_time": "2026-09-13T10:00:00",
-                                },
-                                ensure_ascii=False,
-                            ),
+                            "arguments": json.dumps(create_args, ensure_ascii=False),
                         },
-                    }
+                    },
                 ],
                 reasoning_content=None,
             )
@@ -400,7 +404,10 @@ async def test_max_steps_two_create_then_block_update(db_path, memory_path):
         m for m in db.list_messages(conn, "default", limit=10) if m["role"] == "assistant"
     )
     trace = json.loads(assistant["trace_json"])
-    assert [t["name"] for t in trace["tools"]] == ["create_schedule"]
+    assert [t["name"] for t in trace["tools"]] == [
+        "list_schedules",
+        "create_schedule",
+    ]
     conn.close()
 
 
@@ -412,31 +419,35 @@ async def test_gateway_error_after_create_keeps_row(db_path, memory_path):
         nonlocal call_idx
         if call_idx == 0:
             call_idx += 1
+            create_args = {
+                "title": "持久",
+                "start_time": "2026-09-14T11:00:00",
+                "end_time": "2026-09-14T12:00:00",
+            }
+            yield ToolCallComplete(
+                id="c_list", name="list_schedules", arguments={}
+            )
             yield ToolCallComplete(
                 id="c1",
                 name="create_schedule",
-                arguments={
-                    "title": "持久",
-                    "start_time": "2026-09-14T11:00:00",
-                },
+                arguments=create_args,
             )
             yield TurnComplete(
                 content="",
                 tool_calls=[
                     {
+                        "id": "c_list",
+                        "type": "function",
+                        "function": {"name": "list_schedules", "arguments": "{}"},
+                    },
+                    {
                         "id": "c1",
                         "type": "function",
                         "function": {
                             "name": "create_schedule",
-                            "arguments": json.dumps(
-                                {
-                                    "title": "持久",
-                                    "start_time": "2026-09-14T11:00:00",
-                                },
-                                ensure_ascii=False,
-                            ),
+                            "arguments": json.dumps(create_args, ensure_ascii=False),
                         },
-                    }
+                    },
                 ],
                 reasoning_content=None,
             )
@@ -459,7 +470,10 @@ async def test_gateway_error_after_create_keeps_row(db_path, memory_path):
         m for m in db.list_messages(conn, "default", limit=10) if m["role"] == "assistant"
     )
     trace = json.loads(assistant["trace_json"])
-    assert [t["name"] for t in trace["tools"]] == ["create_schedule"]
+    assert [t["name"] for t in trace["tools"]] == [
+        "list_schedules",
+        "create_schedule",
+    ]
     conn.close()
 
 
