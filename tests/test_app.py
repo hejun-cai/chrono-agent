@@ -2,28 +2,37 @@
 
 from __future__ import annotations
 
-import os
+import json
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend import db
 from backend.events import parse_sse
+from backend.llm_gateway import (
+    ContentDelta,
+    GatewayError,
+    GatewaySettings,
+    ToolCallComplete,
+    TurnComplete,
+)
 from backend.memory_store import read_memory
 
-DONE_SCHEDULE = {
-    "id": 1,
-    "user_id": "default",
-    "title": "与老王开会",
-    "start_time": "2026-09-06T10:00:00",
-    "end_time": "2026-09-06T11:00:00",
-    "location": "会议室A",
-    "participants": ["老王"],
-    "flexibility": "rigid",
-    "is_deleted": 0,
-    "created_at": "2026-09-04T09:00:00",
-    "updated_at": "2026-09-04T09:00:00",
-}
+_ERROR_MESSAGE = "这一轮没有完成回复。已经执行的操作已保留，还没执行的写入没有落库。"
+
+
+def _dummy_settings() -> GatewaySettings:
+    return GatewaySettings(
+        endpoint="http://test.local/v1/chat/completions",
+        model="test-model",
+        api_key="test-key",
+        timeout=60.0,
+        max_steps=6,
+        fallback_model="",
+        thinking="disabled",
+        reasoning_effort="low",
+    )
 
 
 @pytest.fixture
@@ -41,10 +50,16 @@ def client(db_path):
     return TestClient(app_module.app)
 
 
-def test_chat_missing_message(client, db_path):
-    from backend import app as app_module
+@pytest.fixture
+def gateway_patches():
+    with (
+        patch("backend.agent.llm_gateway.load_settings", return_value=_dummy_settings()),
+        patch("backend.agent.llm_gateway.stream_chat") as stream_mock,
+    ):
+        yield stream_mock
 
-    app_module.REPLAY_FRAME_DELAY = 0
+
+def test_chat_missing_message(client, db_path):
     res = client.post(
         "/api/chat",
         json={"current_datetime": "2026-09-04T12:00:00"},
@@ -54,9 +69,6 @@ def test_chat_missing_message(client, db_path):
 
 
 def test_chat_missing_current_datetime(client, db_path):
-    from backend import app as app_module
-
-    app_module.REPLAY_FRAME_DELAY = 0
     res = client.post(
         "/api/chat",
         json={"message": "明天下午有空吗？"},
@@ -65,30 +77,174 @@ def test_chat_missing_current_datetime(client, db_path):
     assert "current_datetime" in res.json()["message"]
 
 
-def test_chat_replay_sse(client, db_path):
-    from backend import app as app_module
+def test_chat_stream_reply_done(client, db_path, gateway_patches):
+    async def stream_chat(settings, messages, tools=None, *, client=None):
+        yield ContentDelta(text="你")
+        yield ContentDelta(text="好")
+        yield TurnComplete(content="你好", reasoning_content=None, tool_calls=[])
 
-    app_module.REPLAY_FRAME_DELAY = 0
+    gateway_patches.side_effect = stream_chat
+
     res = client.post(
         "/api/chat",
         json={
-            "message": "明天下午有空吗？",
+            "message": "你好",
             "current_datetime": "2026-09-04T12:00:00",
         },
     )
     assert res.status_code == 200
     assert res.headers["content-type"].startswith("text/event-stream")
     events = parse_sse(res.text)
-    assert len(events) == 7
+    reply_deltas = [e for e in events if e["type"] == "text_delta" and e["channel"] == "reply"]
+    assert [e["text"] for e in reply_deltas] == ["你", "好"]
     assert events[-1]["type"] == "done"
-    assert events[-1]["schedules"] == [DONE_SCHEDULE]
+    assert events[-1]["reply"] == "你好"
 
     conn = db.connect(db_path)
     try:
-        count = conn.execute("SELECT COUNT(*) AS c FROM messages").fetchone()["c"]
+        expected = db.list_schedules(conn)
     finally:
         conn.close()
-    assert count == 0
+    assert events[-1]["schedules"] == expected
+
+
+def test_chat_second_post_includes_history(client, db_path, gateway_patches):
+    first_reply = "第一轮助手回复"
+
+    async def stream_first(settings, messages, tools=None, *, client=None):
+        yield ContentDelta(text=first_reply)
+        yield TurnComplete(content=first_reply, reasoning_content=None, tool_calls=[])
+
+    gateway_patches.side_effect = stream_first
+
+    res1 = client.post(
+        "/api/chat",
+        json={
+            "message": "第一轮用户",
+            "current_datetime": "2026-09-04T12:00:00",
+        },
+    )
+    assert res1.status_code == 200
+    assert parse_sse(res1.text)[-1]["reply"] == first_reply
+
+    second_dt = "2026-09-05T08:30:00"
+    captured_messages: list[dict] = []
+
+    async def stream_second(settings, messages, tools=None, *, client=None):
+        captured_messages.extend(messages)
+        yield ContentDelta(text="第二轮")
+        yield TurnComplete(content="第二轮", reasoning_content=None, tool_calls=[])
+
+    gateway_patches.side_effect = stream_second
+
+    res2 = client.post(
+        "/api/chat",
+        json={
+            "message": "第二轮用户",
+            "current_datetime": second_dt,
+        },
+    )
+    assert res2.status_code == 200
+    assert captured_messages, "second stream_chat call should receive messages"
+
+    assistant_msgs = [m for m in captured_messages if m.get("role") == "assistant"]
+    assert any(m.get("content") == first_reply for m in assistant_msgs)
+    assert all(m.get("reasoning_content") == "" for m in assistant_msgs)
+    assert all("tool_calls" not in m for m in assistant_msgs)
+    assert any(
+        m.get("role") == "system" and second_dt in m.get("content", "")
+        for m in captured_messages
+    )
+
+
+def test_chat_gateway_error_keeps_seeded_schedule(client, db_path, gateway_patches):
+    conn = db.connect(db_path)
+    try:
+        with conn:
+            db.insert_schedule(
+                conn,
+                title="已存在",
+                start_time="2026-09-05T09:00:00",
+            )
+    finally:
+        conn.close()
+
+    async def stream_chat(settings, messages, tools=None, *, client=None):
+        raise GatewayError("upstream failed")
+        yield  # pragma: no cover — async generator
+
+    gateway_patches.side_effect = stream_chat
+
+    res = client.post(
+        "/api/chat",
+        json={
+            "message": "查日程",
+            "current_datetime": "2026-09-04T12:00:00",
+        },
+    )
+    assert res.status_code == 200
+    events = parse_sse(res.text)
+    assert events[-1]["type"] == "error"
+    assert events[-1]["message"] == _ERROR_MESSAGE
+    assert not any(e["type"] == "done" for e in events)
+
+    listed = client.get("/api/schedules").json()["schedules"]
+    assert len(listed) == 1
+    assert listed[0]["title"] == "已存在"
+
+
+def test_chat_create_then_gateway_error_keeps_create(client, db_path, gateway_patches):
+    call_idx = 0
+    create_args = {
+        "title": "HTTP测试会议",
+        "start_time": "2026-09-07T14:00:00",
+    }
+
+    async def stream_chat(settings, messages, tools=None, *, client=None):
+        nonlocal call_idx
+        if call_idx == 0:
+            call_idx += 1
+            yield ToolCallComplete(id="tc1", name="create_schedule", arguments=create_args)
+            yield TurnComplete(
+                content="",
+                reasoning_content=None,
+                tool_calls=[
+                    {
+                        "id": "tc1",
+                        "type": "function",
+                        "function": {
+                            "name": "create_schedule",
+                            "arguments": json.dumps(create_args, ensure_ascii=False),
+                        },
+                    }
+                ],
+            )
+        raise GatewayError("second call failed")
+        yield  # pragma: no cover
+
+    gateway_patches.side_effect = stream_chat
+
+    res = client.post(
+        "/api/chat",
+        json={
+            "message": "加个会议",
+            "current_datetime": "2026-09-07T10:00:00",
+        },
+    )
+    assert res.status_code == 200
+    events = parse_sse(res.text)
+
+    create_calls = [e for e in events if e["type"] == "tool_call" and e["name"] == "create_schedule"]
+    assert len(create_calls) == 1
+    create_obs = [e for e in events if e["type"] == "observation" and e["name"] == "create_schedule"]
+    assert len(create_obs) == 1
+    assert not any(e["type"] == "tool_call" and e["name"] == "update_schedule" for e in events)
+    assert not any(e["type"] == "done" for e in events)
+    assert events[-1]["type"] == "error"
+
+    listed = client.get("/api/schedules").json()["schedules"]
+    assert len(listed) == 1
+    assert listed[0]["title"] == create_args["title"]
 
 
 def test_api_schedules(client, db_path):

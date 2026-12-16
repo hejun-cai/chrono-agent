@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,14 +10,15 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from backend import db
+from backend.agent import run_turn
+from backend.events import encode_sse
 from backend.memory_store import read_memory
 from backend.tools import undo_last_operation
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_REPLAY_FIXTURE = _REPO_ROOT / "tests" / "fixtures" / "replay_events.txt"
 _INDEX_HTML = _REPO_ROOT / "web" / "index.html"
 
-REPLAY_FRAME_DELAY: float = 0.08
+_CHAT_STREAM_ERROR = "这一轮没有完成回复。已经执行的操作已保留，还没执行的写入没有落库。"
 
 
 @asynccontextmanager
@@ -91,14 +91,11 @@ async def api_chat(request: Request):
         return _chat_validation_error("current_datetime")
 
     async def event_stream():
-        raw = _REPLAY_FIXTURE.read_text(encoding="utf-8")
-        for chunk in raw.split("\n\n"):
-            frame = chunk.strip()
-            if not frame:
-                continue
-            yield frame + "\n\n"
-            if REPLAY_FRAME_DELAY:
-                await asyncio.sleep(REPLAY_FRAME_DELAY)
+        try:
+            async for event in run_turn(message, current_datetime):
+                yield encode_sse(event)
+        except Exception:
+            yield encode_sse({"type": "error", "message": _CHAT_STREAM_ERROR})
 
     return StreamingResponse(
         event_stream(),

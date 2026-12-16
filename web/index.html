@@ -663,8 +663,9 @@
         }
       }
 
-      function handleStreamEvent(event, ctx) {
+      function handleStreamEvent(event, ctx, streamState) {
         if (!event || !event.type) return false;
+        const terminalAlready = streamState && streamState.terminalSeen;
 
         switch (event.type) {
           case "text_delta":
@@ -692,6 +693,8 @@
             return false;
 
           case "done":
+            if (terminalAlready) return true;
+            if (streamState) streamState.terminalSeen = true;
             if (typeof event.reply === "string") {
               ctx.replyBubble.textContent = event.reply;
             }
@@ -705,6 +708,8 @@
             return true;
 
           case "error":
+            if (terminalAlready) return true;
+            if (streamState) streamState.terminalSeen = true;
             addSystemMessage(
               typeof event.message === "string" ? event.message : "发生错误。"
             );
@@ -732,7 +737,7 @@
       async function sendMessage(message) {
         setStreaming(true);
         const ctx = createAssistantTurn();
-        let finished = false;
+        const streamState = { terminalSeen: false };
 
         try {
           const res = await fetch("/api/chat", {
@@ -760,27 +765,17 @@
             byteBuffer += decoder.decode(value, { stream: true });
             byteBuffer = processSseBuffer(byteBuffer, function (frame) {
               const event = parseSseFrame(frame);
-              if (event && handleStreamEvent(event, ctx)) {
-                finished = true;
-              }
+              if (event) handleStreamEvent(event, ctx, streamState);
             });
-            if (finished) {
-              try {
-                await reader.cancel();
-              } catch (_e) {
-                /* ignore */
-              }
-              break;
-            }
           }
 
           byteBuffer += decoder.decode();
           byteBuffer = processSseBuffer(byteBuffer, function (frame) {
             const event = parseSseFrame(frame);
-            if (event) handleStreamEvent(event, ctx);
+            if (event) handleStreamEvent(event, ctx, streamState);
           });
 
-          if (!finished) {
+          if (!streamState.terminalSeen) {
             ctx.finishTurn();
           }
         } catch (_e) {
