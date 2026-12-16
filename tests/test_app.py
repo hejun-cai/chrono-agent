@@ -613,3 +613,64 @@ def test_api_undo_with_session_id_writes_other_not_default(client, db_path):
     assert other_msgs[0]["content"] == "撤销刚才的操作"
     assert other_msgs[1]["role"] == "assistant"
     assert other_msgs[1]["content"] == "已撤销最近一次操作，相关日程已恢复。"
+
+
+def test_api_session_pin_and_delete(client, db_path):
+    conn = db.connect(db_path)
+    try:
+        db.insert_message(
+            conn,
+            session_id="s-older",
+            role="user",
+            content="较旧会话",
+        )
+        db.insert_message(
+            conn,
+            session_id="s-newer",
+            role="user",
+            content="较新会话",
+        )
+        db.insert_schedule(
+            conn,
+            title="保留日程",
+            start_time="2026-09-09T11:00:00",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    res = client.post("/api/sessions/s-older/pin", json={"pinned": True})
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "pinned": True}
+
+    res = client.get("/api/sessions")
+    sessions = res.json()["sessions"]
+    assert sessions[0]["session_id"] == "s-older"
+    assert sessions[0]["pinned"] is True
+    assert sessions[1]["pinned"] is False
+
+    res = client.post("/api/sessions/s-older/pin", json={"pinned": False})
+    assert res.status_code == 200
+    sessions = client.get("/api/sessions").json()["sessions"]
+    assert sessions[0]["session_id"] == "s-newer"
+    assert sessions[0]["pinned"] is True
+    assert sessions[1]["pinned"] is False
+
+    res = client.delete("/api/sessions/s-older")
+    assert res.status_code == 200
+    assert res.json() == {"ok": True}
+
+    session_ids = [s["session_id"] for s in client.get("/api/sessions").json()["sessions"]]
+    assert "s-older" not in session_ids
+    assert client.get("/api/sessions/s-older/messages").json()["messages"] == []
+    assert "s-newer" in session_ids
+
+    schedules = client.get("/api/schedules").json()["schedules"]
+    assert any(s["title"] == "保留日程" for s in schedules)
+
+
+def test_api_session_pin_validation(client):
+    res = client.post("/api/sessions/s-any/pin", json={})
+    assert res.status_code == 400
+    res = client.post("/api/sessions/s-any/pin", json={"pinned": "yes"})
+    assert res.status_code == 400

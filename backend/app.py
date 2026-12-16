@@ -60,7 +60,8 @@ def api_sessions() -> dict:
     db.init_db()
     conn = db.connect()
     try:
-        sessions = db.list_sessions(conn)
+        with conn:
+            sessions = db.list_sessions(conn)
     finally:
         conn.close()
     return {"sessions": sessions}
@@ -75,6 +76,52 @@ def api_session_messages(session_id: str) -> dict:
     finally:
         conn.close()
     return {"messages": messages}
+
+
+@app.post("/api/sessions/{session_id}/pin", response_model=None)
+async def api_session_pin(session_id: str, request: Request):
+    if not session_id:
+        return JSONResponse(
+            status_code=400,
+            content={"message": "session_id 无效"},
+        )
+    try:
+        body = await request.json()
+    except Exception:
+        return _chat_validation_error("pinned")
+
+    if not isinstance(body, dict):
+        return _chat_validation_error("pinned")
+
+    pinned = body.get("pinned")
+    if not isinstance(pinned, bool):
+        return _chat_validation_error("pinned")
+
+    db.init_db()
+    conn = db.connect()
+    try:
+        with conn:
+            db.set_session_pinned(conn, session_id, pinned)
+    finally:
+        conn.close()
+    return {"ok": True, "pinned": pinned}
+
+
+@app.delete("/api/sessions/{session_id}", response_model=None)
+def api_session_delete(session_id: str):
+    if not session_id:
+        return JSONResponse(
+            status_code=400,
+            content={"message": "session_id 无效"},
+        )
+    db.init_db()
+    conn = db.connect()
+    try:
+        with conn:
+            db.delete_session(conn, session_id)
+    finally:
+        conn.close()
+    return {"ok": True}
 
 
 def _schedule_title_from_log(log: dict) -> str:

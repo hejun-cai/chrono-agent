@@ -163,30 +163,50 @@
       min-height: 0;
     }
 
+    .session-row {
+      display: flex;
+      align-items: stretch;
+      border-radius: 6px;
+      margin-bottom: 2px;
+    }
+
+    .session-row:hover:not(.session-row--disabled) {
+      background: var(--border);
+    }
+
+    .session-row.is-active {
+      background: var(--user-bubble);
+    }
+
+    .session-row.session-row--menu-open .session-more {
+      opacity: 1;
+    }
+
+    .session-row--disabled {
+      opacity: 0.55;
+    }
+
     .session-item {
-      display: block;
-      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      flex: 1;
+      min-width: 0;
       text-align: left;
       border: none;
       background: transparent;
-      padding: 0.5rem 0.65rem;
+      padding: 0.5rem 0.35rem 0.5rem 0.65rem;
       border-radius: 6px;
       cursor: pointer;
       font: inherit;
       color: var(--text);
     }
 
-    .session-item:hover:not(:disabled) {
-      background: var(--border);
-    }
-
-    .session-item.is-active {
-      background: var(--user-bubble);
+    .session-row.is-active .session-item {
       font-weight: 500;
     }
 
     .session-item:disabled {
-      opacity: 0.55;
       cursor: not-allowed;
     }
 
@@ -195,6 +215,82 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .session-pin-badge {
+      flex-shrink: 0;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      opacity: 0.55;
+    }
+
+    .session-more {
+      flex-shrink: 0;
+      align-self: stretch;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      font: inherit;
+      font-size: 1rem;
+      line-height: 1;
+      padding: 0 0.45rem;
+      color: var(--text-muted);
+      border-radius: 6px;
+      opacity: 0;
+    }
+
+    .session-row:hover:not(.session-row--disabled) .session-more,
+    .session-row.session-row--menu-open .session-more {
+      opacity: 1;
+    }
+
+    .session-more:hover:not(:disabled) {
+      color: var(--text);
+      background: rgba(0, 0, 0, 0.06);
+    }
+
+    .session-more:disabled {
+      cursor: not-allowed;
+      opacity: 0 !important;
+    }
+
+    .session-menu {
+      position: fixed;
+      z-index: 1000;
+      min-width: 7.5rem;
+      padding: 0.25rem 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+      font-size: 0.875rem;
+    }
+
+    .session-menu[hidden] {
+      display: none;
+    }
+
+    .session-menu-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: none;
+      background: transparent;
+      padding: 0.45rem 0.85rem;
+      cursor: pointer;
+      font: inherit;
+      font-size: inherit;
+      color: var(--text);
+    }
+
+    .session-menu-item:hover {
+      background: var(--bg);
+    }
+
+    .session-menu-item--danger {
+      color: #dc2626;
     }
 
     .column--chat {
@@ -263,11 +359,121 @@
       user-select: none;
     }
 
+    .thought-block.memory-flash {
+      animation: memory-flash 0.5s ease-in-out 4;
+    }
+
+    @keyframes memory-flash {
+      0%,
+      100% {
+        background: var(--trace-bg);
+        border-color: var(--border);
+      }
+      50% {
+        background: #fde047;
+        border-color: #eab308;
+      }
+    }
+
     .thought-body {
       padding: 0 0.65rem 0.65rem;
       white-space: pre-wrap;
       word-break: break-word;
       color: var(--text);
+    }
+
+    .bubble--assistant.md-body,
+    .thought-body.md-body {
+      white-space: normal;
+    }
+
+    .md-body > :first-child {
+      margin-top: 0;
+    }
+
+    .md-body > :last-child {
+      margin-bottom: 0;
+    }
+
+    .md-body p,
+    .md-body blockquote,
+    .md-body ul,
+    .md-body ol,
+    .md-body pre,
+    .md-body hr {
+      margin: 0.4em 0;
+    }
+
+    .md-body h1,
+    .md-body h2,
+    .md-body h3,
+    .md-body h4,
+    .md-body h5,
+    .md-body h6 {
+      font-weight: 650;
+      line-height: 1.35;
+      margin: 0.55em 0 0.25em;
+    }
+
+    .md-body h1 {
+      font-size: 1.15em;
+    }
+
+    .md-body h2 {
+      font-size: 1.08em;
+    }
+
+    .md-body h3,
+    .md-body h4,
+    .md-body h5,
+    .md-body h6 {
+      font-size: 1em;
+    }
+
+    .md-body ul,
+    .md-body ol {
+      padding-left: 1.25em;
+    }
+
+    .md-body li {
+      margin: 0.12em 0;
+    }
+
+    .md-body code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background: #f5f5f4;
+      padding: 0.05em 0.3em;
+      border-radius: 4px;
+    }
+
+    .md-body pre {
+      padding: 0.55rem 0.7rem;
+      background: #f5f5f4;
+      border-radius: 6px;
+      overflow: auto;
+      white-space: pre;
+    }
+
+    .md-body pre code {
+      background: none;
+      padding: 0;
+      font-size: 0.85em;
+    }
+
+    .md-body a {
+      color: var(--accent);
+    }
+
+    .md-body blockquote {
+      padding-left: 0.7em;
+      border-left: 3px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    .md-body hr {
+      border: none;
+      border-top: 1px solid var(--border);
     }
 
     .trace-list {
@@ -500,6 +706,28 @@
       font-size: 0.95rem;
     }
 
+    .retry-bubble {
+      align-self: flex-start;
+      max-width: 92%;
+    }
+
+    .retry-btn {
+      display: block;
+      width: 100%;
+      border: none;
+      background: transparent;
+      text-align: left;
+      font: inherit;
+      font-size: inherit;
+      padding: 0.45rem 0.65rem;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .retry-btn:hover {
+      color: var(--text);
+    }
+
     .hidden {
       display: none !important;
     }
@@ -590,6 +818,12 @@
       let cachedSchedules = [];
       let activeSessionId = null;
       let cachedSessions = [];
+      let openMenuSessionId = null;
+      let sessionMenuEl = null;
+      let retryBubbleEl = null;
+
+      const FAILURE_ASSISTANT_MSG =
+        "这一轮没有完成回复。已经执行的操作已保留，还没执行的写入没有落库。";
 
       const BASELINE_VALUE_RE =
         /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2}))?$/;
@@ -707,6 +941,63 @@
 
       function clearTranscript() {
         transcriptEl.innerHTML = "";
+        retryBubbleEl = null;
+      }
+
+      function removeRetryBubble() {
+        if (retryBubbleEl && retryBubbleEl.parentNode) {
+          retryBubbleEl.parentNode.removeChild(retryBubbleEl);
+        }
+        retryBubbleEl = null;
+      }
+
+      function showRetryBubble(retryText) {
+        removeRetryBubble();
+        const textToSend = retryText != null ? String(retryText) : "";
+        const wrap = document.createElement("div");
+        wrap.className = "retry-bubble thought-block";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "retry-btn";
+        btn.textContent = "重试";
+        btn.addEventListener("click", function () {
+          if (streaming) return;
+          removeRetryBubble();
+          addUserBubble(textToSend);
+          sendMessage(textToSend);
+        });
+        wrap.appendChild(btn);
+        appendTranscriptChild(wrap);
+        retryBubbleEl = wrap;
+      }
+
+      function maybeShowRetryFromMessages(messages) {
+        if (!Array.isArray(messages) || messages.length === 0) return;
+        var lastIdx = -1;
+        var lastMsg = null;
+        for (var i = messages.length - 1; i >= 0; i--) {
+          var m = messages[i];
+          if (m && (m.role === "user" || m.role === "assistant")) {
+            lastIdx = i;
+            lastMsg = m;
+            break;
+          }
+        }
+        if (!lastMsg || lastMsg.role !== "assistant") return;
+        var assistantText =
+          lastMsg.content != null ? String(lastMsg.content) : "";
+        if (assistantText.trim() !== FAILURE_ASSISTANT_MSG) return;
+        var userMsg = null;
+        for (var j = lastIdx - 1; j >= 0; j--) {
+          var um = messages[j];
+          if (um && um.role === "user") {
+            userMsg = um;
+            break;
+          }
+        }
+        if (!userMsg) return;
+        var retryText = userMsg.content != null ? String(userMsg.content) : "";
+        showRetryBubble(retryText);
       }
 
       function renderTranscriptFromMessages(messages) {
@@ -721,6 +1012,143 @@
             addAssistantBubble(text);
           }
         });
+        maybeShowRetryFromMessages(messages);
+      }
+
+      function closeSessionMenu() {
+        openMenuSessionId = null;
+        if (sessionMenuEl) {
+          sessionMenuEl.hidden = true;
+        }
+      }
+
+      function ensureSessionMenu() {
+        if (sessionMenuEl) return sessionMenuEl;
+        const menu = document.createElement("div");
+        menu.className = "session-menu";
+        menu.hidden = true;
+        menu.addEventListener("click", function (e) {
+          e.stopPropagation();
+        });
+        document.body.appendChild(menu);
+        sessionMenuEl = menu;
+        return menu;
+      }
+
+      function positionSessionMenu(anchorBtn) {
+        if (!sessionMenuEl || !anchorBtn) return;
+        sessionMenuEl.hidden = false;
+        const rect = anchorBtn.getBoundingClientRect();
+        const menuRect = sessionMenuEl.getBoundingClientRect();
+        let left = rect.right - menuRect.width;
+        if (left < 8) left = 8;
+        let top = rect.bottom + 4;
+        if (top + menuRect.height > window.innerHeight - 8) {
+          top = rect.top - menuRect.height - 4;
+        }
+        sessionMenuEl.style.left = left + "px";
+        sessionMenuEl.style.top = top + "px";
+      }
+
+      function openSessionMenu(sessionId) {
+        if (streaming) return;
+        const session =
+          cachedSessions.find(function (s) {
+            return s && s.session_id === sessionId;
+          }) || null;
+        if (!session) return;
+        if (openMenuSessionId === sessionId) {
+          closeSessionMenu();
+          updateSessionListUi();
+          return;
+        }
+        openMenuSessionId = sessionId;
+        const menu = ensureSessionMenu();
+        menu.innerHTML = "";
+        const pinItem = document.createElement("button");
+        pinItem.type = "button";
+        pinItem.className = "session-menu-item";
+        pinItem.textContent = session.pinned ? "取消置顶" : "置顶";
+        pinItem.addEventListener("click", function () {
+          void pinSession(session.session_id, !session.pinned);
+        });
+        const deleteItem = document.createElement("button");
+        deleteItem.type = "button";
+        deleteItem.className = "session-menu-item session-menu-item--danger";
+        deleteItem.textContent = "删除";
+        deleteItem.addEventListener("click", function () {
+          void deleteSessionById(session.session_id);
+        });
+        menu.appendChild(pinItem);
+        menu.appendChild(deleteItem);
+        updateSessionListUi();
+        const row = sessionListEl.querySelector(
+          '[data-session-id="' + CSS.escape(sessionId) + '"]'
+        );
+        const moreBtn = row && row.querySelector(".session-more");
+        if (moreBtn) {
+          positionSessionMenu(moreBtn);
+        }
+      }
+
+      async function pinSession(sessionId, pinned) {
+        closeSessionMenu();
+        updateSessionListUi();
+        try {
+          const res = await fetch(
+            "/api/sessions/" + encodeURIComponent(sessionId) + "/pin",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ pinned: pinned }),
+            }
+          );
+          if (!res.ok) return;
+          await reloadSessionList();
+        } catch (_e) {
+          /* keep list */
+        }
+      }
+
+      function sessionWithLatestActivity(sessions) {
+        if (!sessions || sessions.length === 0) return null;
+        var best = sessions[0];
+        for (var i = 1; i < sessions.length; i++) {
+          var s = sessions[i];
+          if (!s || !s.updated_at) continue;
+          if (!best || !best.updated_at || s.updated_at > best.updated_at) {
+            best = s;
+          }
+        }
+        return best;
+      }
+
+      async function deleteSessionById(sessionId) {
+        if (!window.confirm("删除这段对话？")) return;
+        closeSessionMenu();
+        updateSessionListUi();
+        try {
+          const res = await fetch(
+            "/api/sessions/" + encodeURIComponent(sessionId),
+            { method: "DELETE" }
+          );
+          if (!res.ok) return;
+          const wasActive = sessionId === activeSessionId;
+          await reloadSessionList();
+          if (!wasActive) return;
+          if (cachedSessions.length === 0) {
+            startNewSession();
+            return;
+          }
+          const next = sessionWithLatestActivity(cachedSessions);
+          if (next && next.session_id) {
+            await selectSession(next.session_id);
+          } else {
+            startNewSession();
+          }
+        } catch (_e) {
+          /* keep state */
+        }
       }
 
       function updateSessionListUi() {
@@ -728,26 +1156,75 @@
         cachedSessions.forEach(function (s) {
           if (!s || !s.session_id) return;
           const li = document.createElement("li");
+          li.className = "session-row";
+          li.setAttribute("data-session-id", s.session_id);
+          if (s.session_id === activeSessionId) {
+            li.classList.add("is-active");
+          }
+          if (openMenuSessionId === s.session_id) {
+            li.classList.add("session-row--menu-open");
+          }
+          if (streaming) {
+            li.classList.add("session-row--disabled");
+          }
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "session-item";
-          if (s.session_id === activeSessionId) {
-            btn.classList.add("is-active");
-          }
           btn.disabled = streaming;
           const title = document.createElement("span");
           title.className = "session-item-title";
           title.textContent = s.title || "新对话";
           btn.appendChild(title);
+          if (s.pinned) {
+            const badge = document.createElement("span");
+            badge.className = "session-pin-badge";
+            badge.textContent = "置顶";
+            btn.appendChild(badge);
+          }
           btn.addEventListener("click", function () {
             if (streaming) return;
             if (s.session_id === activeSessionId) return;
+            closeSessionMenu();
             selectSession(s.session_id);
           });
+          const moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.className = "session-more";
+          moreBtn.setAttribute("aria-label", "更多");
+          moreBtn.textContent = "\u22EE";
+          moreBtn.disabled = streaming;
+          moreBtn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            if (streaming) return;
+            openSessionMenu(s.session_id);
+          });
           li.appendChild(btn);
+          li.appendChild(moreBtn);
           sessionListEl.appendChild(li);
         });
+        if (openMenuSessionId && sessionMenuEl && !sessionMenuEl.hidden) {
+          const row = sessionListEl.querySelector(
+            '[data-session-id="' + CSS.escape(openMenuSessionId) + '"]'
+          );
+          const moreBtn = row && row.querySelector(".session-more");
+          if (moreBtn) {
+            positionSessionMenu(moreBtn);
+          }
+        }
       }
+
+      document.addEventListener("click", function () {
+        if (!openMenuSessionId) return;
+        closeSessionMenu();
+        updateSessionListUi();
+      });
+
+      document.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape") return;
+        if (!openMenuSessionId) return;
+        closeSessionMenu();
+        updateSessionListUi();
+      });
 
       async function fetchSessions() {
         try {
@@ -819,6 +1296,202 @@
         transcriptEl.scrollTop = transcriptEl.scrollHeight;
       }
 
+      function appendMarkdownInline(parent, src) {
+        var i = 0;
+        var buf = "";
+        function flush() {
+          if (!buf) return;
+          parent.appendChild(document.createTextNode(buf));
+          buf = "";
+        }
+        while (i < src.length) {
+          if (src.charAt(i) === "\n") {
+            flush();
+            parent.appendChild(document.createElement("br"));
+            i += 1;
+            continue;
+          }
+          if (src.charAt(i) === "`") {
+            var endCode = src.indexOf("`", i + 1);
+            if (endCode > i + 1) {
+              flush();
+              var code = document.createElement("code");
+              code.textContent = src.slice(i + 1, endCode);
+              parent.appendChild(code);
+              i = endCode + 1;
+              continue;
+            }
+          }
+          if (src.charAt(i) === "!" && src.charAt(i + 1) === "[") {
+            var img = /^!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/.exec(src.slice(i));
+            if (img) {
+              flush();
+              parent.appendChild(document.createTextNode(img[1] || img[2]));
+              i += img[0].length;
+              continue;
+            }
+          }
+          if (src.charAt(i) === "[") {
+            var link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/.exec(src.slice(i));
+            if (link) {
+              flush();
+              var anchor = document.createElement("a");
+              anchor.textContent = link[1];
+              anchor.href = link[2];
+              anchor.target = "_blank";
+              anchor.rel = "noopener noreferrer";
+              parent.appendChild(anchor);
+              i += link[0].length;
+              continue;
+            }
+          }
+          if (src.startsWith("**", i) || src.startsWith("__", i)) {
+            var marker = src.slice(i, i + 2);
+            var closeBold = src.indexOf(marker, i + 2);
+            if (closeBold > i + 2) {
+              flush();
+              var strong = document.createElement("strong");
+              appendMarkdownInline(strong, src.slice(i + 2, closeBold));
+              parent.appendChild(strong);
+              i = closeBold + 2;
+              continue;
+            }
+          }
+          if (src.charAt(i) === "*" && src.charAt(i + 1) !== "*") {
+            var j = i + 1;
+            var closeEm = -1;
+            while (j < src.length) {
+              if (src.charAt(j) === "*" && src.charAt(j + 1) !== "*") {
+                closeEm = j;
+                break;
+              }
+              if (src.startsWith("**", j)) {
+                j += 2;
+                continue;
+              }
+              j += 1;
+            }
+            if (closeEm > i + 1) {
+              flush();
+              var em = document.createElement("em");
+              appendMarkdownInline(em, src.slice(i + 1, closeEm));
+              parent.appendChild(em);
+              i = closeEm + 1;
+              continue;
+            }
+          }
+          buf += src.charAt(i);
+          i += 1;
+        }
+        flush();
+      }
+
+      function markdownListItem(line) {
+        var match = /^(\s*)([-*+]|\d+\.)\s+(.*)$/.exec(line);
+        if (!match) return null;
+        return {
+          ordered: /^\d+\.$/.test(match[2]),
+          text: match[3],
+        };
+      }
+
+      function renderMarkdownInto(el, source) {
+        var text = source == null ? "" : String(source);
+        text = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        el.replaceChildren();
+        if (!text) return;
+        var lines = text.split("\n");
+        var blocks = [];
+        var para = [];
+        var i = 0;
+
+        function flushPara() {
+          if (!para.length) return;
+          var p = document.createElement("p");
+          appendMarkdownInline(p, para.join("\n"));
+          blocks.push(p);
+          para = [];
+        }
+
+        while (i < lines.length) {
+          var line = lines[i];
+          if (line.trim().startsWith("```")) {
+            flushPara();
+            i += 1;
+            var body = [];
+            while (i < lines.length && !lines[i].trim().startsWith("```")) {
+              body.push(lines[i]);
+              i += 1;
+            }
+            if (i < lines.length) i += 1;
+            var pre = document.createElement("pre");
+            var code = document.createElement("code");
+            code.textContent = body.join("\n");
+            pre.appendChild(code);
+            blocks.push(pre);
+            continue;
+          }
+          if (!line.trim()) {
+            flushPara();
+            i += 1;
+            continue;
+          }
+          var heading = /^\s*(#{1,6})\s+(.*)$/.exec(line);
+          if (heading) {
+            flushPara();
+            var level = heading[1].length;
+            var h = document.createElement("h" + String(level));
+            appendMarkdownInline(h, heading[2].replace(/\s+#+\s*$/, ""));
+            blocks.push(h);
+            i += 1;
+            continue;
+          }
+          if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+            flushPara();
+            blocks.push(document.createElement("hr"));
+            i += 1;
+            continue;
+          }
+          var listItem = markdownListItem(line);
+          if (listItem) {
+            flushPara();
+            var ordered = listItem.ordered;
+            var list = document.createElement(ordered ? "ol" : "ul");
+            while (i < lines.length) {
+              var item = markdownListItem(lines[i]);
+              if (!item || item.ordered !== ordered) break;
+              var li = document.createElement("li");
+              appendMarkdownInline(li, item.text);
+              list.appendChild(li);
+              i += 1;
+            }
+            blocks.push(list);
+            continue;
+          }
+          var quote = /^\s*>\s?(.*)$/.exec(line);
+          if (quote) {
+            flushPara();
+            var quoteLines = [];
+            while (i < lines.length) {
+              var quoteMatch = /^\s*>\s?(.*)$/.exec(lines[i]);
+              if (!quoteMatch) break;
+              quoteLines.push(quoteMatch[1]);
+              i += 1;
+            }
+            var blockquote = document.createElement("blockquote");
+            appendMarkdownInline(blockquote, quoteLines.join("\n"));
+            blocks.push(blockquote);
+            continue;
+          }
+          para.push(line);
+          i += 1;
+        }
+        flushPara();
+        blocks.forEach(function (block) {
+          el.appendChild(block);
+        });
+      }
+
       function addUserBubble(text) {
         const div = document.createElement("div");
         div.className = "bubble bubble--user";
@@ -828,8 +1501,8 @@
 
       function addAssistantBubble(text) {
         const div = document.createElement("div");
-        div.className = "bubble bubble--assistant";
-        div.textContent = text;
+        div.className = "bubble bubble--assistant md-body";
+        renderMarkdownInto(div, text);
         appendTranscriptChild(div);
       }
 
@@ -1090,7 +1763,7 @@
         details.appendChild(summary);
 
         const thoughtBody = document.createElement("div");
-        thoughtBody.className = "thought-body";
+        thoughtBody.className = "thought-body md-body";
         details.appendChild(thoughtBody);
 
         const traceList = document.createElement("div");
@@ -1098,7 +1771,7 @@
         const pendingTools = [];
 
         const replyBubble = document.createElement("div");
-        replyBubble.className = "bubble bubble--assistant";
+        replyBubble.className = "bubble bubble--assistant md-body";
 
         turn.appendChild(details);
         turn.appendChild(traceList);
@@ -1112,6 +1785,8 @@
           traceList: traceList,
           pendingTools: pendingTools,
           replyBubble: replyBubble,
+          thoughtText: "",
+          replyText: "",
           finishTurn: function () {
             details.open = false;
             settlePendingTools(pendingTools);
@@ -1198,7 +1873,28 @@
         item.details.classList.remove("hidden");
         item.details.open = false;
         item.body.textContent = formatResult(content);
+        if (item.name === "update_user_memory" && memoryWriteSucceeded(content)) {
+          flashMemoryBubble(item.details);
+        }
         transcriptEl.scrollTop = transcriptEl.scrollHeight;
+      }
+
+      function memoryWriteSucceeded(content) {
+        try {
+          const parsed = JSON.parse(content == null ? "" : String(content));
+          return !!(parsed && parsed.ok === true);
+        } catch (_e) {
+          return false;
+        }
+      }
+
+      function flashMemoryBubble(el) {
+        el.classList.remove("memory-flash");
+        void el.offsetWidth;
+        el.classList.add("memory-flash");
+        window.setTimeout(function () {
+          el.classList.remove("memory-flash");
+        }, 2000);
       }
 
       function settlePendingTools(queue) {
@@ -1231,17 +1927,19 @@
         }
       }
 
-      function handleStreamEvent(event, ctx, streamState) {
+      function handleStreamEvent(event, ctx, streamState, userMessage) {
         if (!event || !event.type) return false;
         const terminalAlready = streamState && streamState.terminalSeen;
 
         switch (event.type) {
           case "text_delta":
             if (event.channel === "thought" && typeof event.text === "string") {
-              ctx.thoughtBody.textContent += event.text;
+              ctx.thoughtText += event.text;
+              renderMarkdownInto(ctx.thoughtBody, ctx.thoughtText);
               transcriptEl.scrollTop = transcriptEl.scrollHeight;
             } else if (event.channel === "reply" && typeof event.text === "string") {
-              ctx.replyBubble.textContent += event.text;
+              ctx.replyText += event.text;
+              renderMarkdownInto(ctx.replyBubble, ctx.replyText);
               transcriptEl.scrollTop = transcriptEl.scrollHeight;
             }
             return false;
@@ -1264,7 +1962,8 @@
             if (terminalAlready) return true;
             if (streamState) streamState.terminalSeen = true;
             if (typeof event.reply === "string") {
-              ctx.replyBubble.textContent = event.reply;
+              ctx.replyText = event.reply;
+              renderMarkdownInto(ctx.replyBubble, event.reply);
             }
             ctx.finishTurn();
             if (event.schedules !== undefined) {
@@ -1289,6 +1988,7 @@
             addSystemMessage(
               typeof event.message === "string" ? event.message : "发生错误。"
             );
+            showRetryBubble(userMessage);
             ctx.finishTurn();
             return true;
 
@@ -1311,6 +2011,7 @@
       }
 
       async function sendMessage(message) {
+        removeRetryBubble();
         setStreaming(true);
         const ctx = createAssistantTurn();
         const streamState = { terminalSeen: false, refreshBoard: false };
@@ -1328,6 +2029,7 @@
 
           if (!res.ok || !res.body) {
             addSystemMessage("请求失败，请稍后重试。");
+            showRetryBubble(message);
             ctx.finishTurn();
             await refreshBoardAfterFailure();
             return;
@@ -1343,18 +2045,19 @@
             byteBuffer += decoder.decode(value, { stream: true });
             byteBuffer = processSseBuffer(byteBuffer, function (frame) {
               const event = parseSseFrame(frame);
-              if (event) handleStreamEvent(event, ctx, streamState);
+              if (event) handleStreamEvent(event, ctx, streamState, message);
             });
           }
 
           byteBuffer += decoder.decode();
           byteBuffer = processSseBuffer(byteBuffer, function (frame) {
             const event = parseSseFrame(frame);
-            if (event) handleStreamEvent(event, ctx, streamState);
+            if (event) handleStreamEvent(event, ctx, streamState, message);
           });
 
           if (!streamState.terminalSeen) {
             addSystemMessage("连接中断，已经执行的操作已保留。");
+            showRetryBubble(message);
             ctx.finishTurn();
             streamState.refreshBoard = true;
           }
@@ -1363,6 +2066,7 @@
           }
         } catch (_e) {
           addSystemMessage("网络异常，请检查连接后重试。");
+          showRetryBubble(message);
           ctx.finishTurn();
           await refreshBoardAfterFailure();
         } finally {

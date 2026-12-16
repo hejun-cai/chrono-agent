@@ -212,3 +212,120 @@ def test_list_schedules_time_and_keyword_filters(conn):
     by_kw = db.list_schedules(conn, keyword="CAFE")
     assert len(by_kw) == 1
     assert by_kw[0]["title"] == "Lunch"
+
+
+def test_list_sessions_pin_sort_and_unpin(conn):
+    session_old = "sess-old"
+    session_new = "sess-new"
+    with conn:
+        db.insert_message(
+            conn,
+            session_id=session_old,
+            role="user",
+            content="older chat",
+        )
+        db.insert_message(
+            conn,
+            session_id=session_new,
+            role="user",
+            content="newer chat",
+        )
+
+    sessions = db.list_sessions(conn)
+    assert len(sessions) == 2
+    assert sessions[0]["session_id"] == session_new
+    assert sessions[0]["pinned"] is True
+    assert sessions[1]["session_id"] == session_old
+    assert sessions[1]["pinned"] is False
+
+    with conn:
+        db.set_session_pinned(conn, session_old, True)
+        db.set_session_pinned(conn, session_new, True)
+
+    sessions = db.list_sessions(conn)
+    assert sessions[0]["session_id"] == session_new
+    assert sessions[0]["pinned"] is True
+    assert sessions[1]["session_id"] == session_old
+    assert sessions[1]["pinned"] is False
+    pins = conn.execute("SELECT session_id FROM session_pins").fetchall()
+    assert [row["session_id"] for row in pins] == [session_new]
+
+    with conn:
+        db.set_session_pinned(conn, session_new, False)
+
+    sessions = db.list_sessions(conn)
+    assert sessions[0]["session_id"] == session_new
+    assert sessions[0]["pinned"] is True
+    assert sessions[1]["pinned"] is False
+
+
+def test_delete_pinned_session_pins_newest_remaining(conn):
+    with conn:
+        db.insert_message(conn, session_id="sess-old", role="user", content="old")
+        db.insert_message(conn, session_id="sess-mid", role="user", content="mid")
+        db.insert_message(conn, session_id="sess-new", role="user", content="new")
+        db.set_session_pinned(conn, "sess-mid", True)
+
+    with conn:
+        db.delete_session(conn, "sess-mid")
+
+    sessions = db.list_sessions(conn)
+    assert [s["session_id"] for s in sessions] == ["sess-new", "sess-old"]
+    assert sessions[0]["pinned"] is True
+    assert sessions[1]["pinned"] is False
+
+
+def test_list_sessions_collapses_extra_pins(conn):
+    with conn:
+        db.insert_message(conn, session_id="sess-a", role="user", content="a")
+        db.insert_message(conn, session_id="sess-b", role="user", content="b")
+        conn.execute(
+            "INSERT INTO session_pins (session_id, pinned_at) VALUES (?, ?)",
+            ("sess-a", "2026-09-01T00:00:00"),
+        )
+        conn.execute(
+            "INSERT INTO session_pins (session_id, pinned_at) VALUES (?, ?)",
+            ("sess-b", "2026-09-02T00:00:00"),
+        )
+
+    sessions = db.list_sessions(conn)
+    pinned = [s["session_id"] for s in sessions if s["pinned"]]
+    assert pinned == ["sess-b"]
+
+
+def test_delete_session_removes_messages_and_pin_not_schedules(conn):
+    session_del = "sess-del"
+    session_keep = "sess-keep"
+    with conn:
+        db.insert_message(
+            conn,
+            session_id=session_del,
+            role="user",
+            content="delete me",
+        )
+        db.insert_message(
+            conn,
+            session_id=session_keep,
+            role="user",
+            content="keep me",
+        )
+        db.insert_schedule(
+            conn,
+            title="Survives",
+            start_time="2026-09-08T10:00:00",
+        )
+        db.set_session_pinned(conn, session_del, True)
+
+    with conn:
+        db.delete_session(conn, session_del)
+
+    assert db.list_session_messages(conn, session_del) == []
+    assert len(db.list_session_messages(conn, session_keep)) == 1
+    assert db.list_schedules(conn)[0]["title"] == "Survives"
+    sessions = db.list_sessions(conn)
+    assert [s["session_id"] for s in sessions] == [session_keep]
+    assert sessions[0]["pinned"] is True
+    row = conn.execute(
+        "SELECT 1 FROM session_pins WHERE session_id = ?", (session_del,)
+    ).fetchone()
+    assert row is None

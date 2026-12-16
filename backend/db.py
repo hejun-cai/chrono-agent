@@ -79,6 +79,11 @@ def init_db(path: str | None = None) -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_messages_session_id_id ON messages(session_id, id);
 
+            CREATE TABLE IF NOT EXISTS session_pins (
+                session_id TEXT PRIMARY KEY,
+                pinned_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS operation_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 operation TEXT NOT NULL,
@@ -318,13 +323,49 @@ def _format_session_title(raw: str | None) -> str:
     return text
 
 
+def ensure_single_pin(conn: sqlite3.Connection) -> None:
+    """Keep one pinned session. If none is pinned, pin the most recently active one."""
+    conn.execute(
+        """
+        DELETE FROM session_pins
+        WHERE session_id NOT IN (SELECT DISTINCT session_id FROM messages)
+        """
+    )
+    rows = conn.execute(
+        "SELECT session_id FROM session_pins ORDER BY pinned_at DESC, session_id ASC"
+    ).fetchall()
+    if len(rows) > 1:
+        keep = rows[0]["session_id"]
+        conn.execute("DELETE FROM session_pins WHERE session_id != ?", (keep,))
+        return
+    if rows:
+        return
+    top = conn.execute(
+        """
+        SELECT session_id FROM messages
+        GROUP BY session_id
+        ORDER BY MAX(id) DESC
+        LIMIT 1
+        """
+    ).fetchone()
+    if top is None:
+        return
+    conn.execute(
+        "INSERT INTO session_pins (session_id, pinned_at) VALUES (?, ?)",
+        (top["session_id"], _now_iso()),
+    )
+
+
 def list_sessions(conn: sqlite3.Connection) -> list[dict]:
+    ensure_single_pin(conn)
     rows = conn.execute(
         """
-        SELECT session_id, MAX(id) AS max_id, MAX(created_at) AS updated_at
-        FROM messages
-        GROUP BY session_id
-        ORDER BY max_id DESC
+        SELECT m.session_id, MAX(m.id) AS max_id, MAX(m.created_at) AS updated_at,
+               p.pinned_at
+        FROM messages m
+        LEFT JOIN session_pins p ON m.session_id = p.session_id
+        GROUP BY m.session_id
+        ORDER BY p.pinned_at DESC, max_id DESC
         """
     ).fetchall()
     sessions: list[dict] = []
@@ -345,9 +386,29 @@ def list_sessions(conn: sqlite3.Connection) -> list[dict]:
                 "session_id": sid,
                 "title": _format_session_title(content),
                 "updated_at": row["updated_at"],
+                "pinned": row["pinned_at"] is not None,
             }
         )
     return sessions
+
+
+def set_session_pinned(conn: sqlite3.Connection, session_id: str, pinned: bool) -> None:
+    if pinned:
+        now = _now_iso()
+        conn.execute("DELETE FROM session_pins")
+        conn.execute(
+            "INSERT INTO session_pins (session_id, pinned_at) VALUES (?, ?)",
+            (session_id, now),
+        )
+        return
+    conn.execute("DELETE FROM session_pins WHERE session_id = ?", (session_id,))
+    ensure_single_pin(conn)
+
+
+def delete_session(conn: sqlite3.Connection, session_id: str) -> None:
+    conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+    conn.execute("DELETE FROM session_pins WHERE session_id = ?", (session_id,))
+    ensure_single_pin(conn)
 
 
 def list_session_messages(conn: sqlite3.Connection, session_id: str) -> list[dict]:
