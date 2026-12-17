@@ -1,12 +1,12 @@
 # 模块与架构
 
-开工边界。产品行为仍以仓库根目录的 [`design.md`](../design.md) 为准。本文件只记录模块、依赖，以及已确认的流式合同。
+开工边界。产品行为仍以仓库根目录的 [`DESIGN.md`](../DESIGN.md) 为准。本文件只记录模块、依赖，以及已确认的流式合同。
 
 交互看板：[`docs/workplans/DEMO_KANBAN.html`](workplans/DEMO_KANBAN.html)  
 任务状态（Agent 维护）：[`docs/workplans/DEMO_KANBAN.md`](workplans/DEMO_KANBAN.md)  
 P3 决策：[`docs/P3_DECISIONS.md`](P3_DECISIONS.md)
 
-`design.md` 里「一轮结束再整包返回 trace」的画法，以本文的流式合同替换。
+`DESIGN.md` 里「一轮结束再整包返回 trace」的画法，以本文的流式合同替换。
 
 ## 1. 日历
 
@@ -29,7 +29,7 @@ P3 决策：[`docs/P3_DECISIONS.md`](P3_DECISIONS.md)
 | **事件合同** | 五种 SSE 事件。M4 生产，M5 原样转发，M6 消费。本身不是服务 | 无 |
 | **M1 流式 LLM 网关** | 读 `endpoint` / `model` / `api_key`。`stream=true` 收文本分片和 tool-call 参数分片，在网关内拼成完整参数。超时、最多 2 次退避、备用模型 | 无 |
 | **M2 持久化** | SQLite：`schedules`、`messages`、`operation_logs`。读写 `memory/user_habits.md` | 无 |
-| **M3 工具运行时** | `design.md` 中的 6 个工具。写操作记 before/after。批量删除未确认则不写库 | M2 |
+| **M3 工具运行时** | `DESIGN.md` 中的 6 个工具。写操作记 before/after。批量删除未确认则不写库 | M2 |
 | **M4 Agent 运行时** | 组装基准时间、记忆、最近 10 轮。ReAct 循环消费 M1 的流，按合同向外发事件 | 事件合同、M1、M2、M3 |
 | **M5 HTTP + SSE** | `POST /api/chat` 的响应体是 `text/event-stream`。另提供读日程、读记忆、撤销。撤销与 `undo_last_operation` 共用一个函数 | 事件合同、M2、M4 |
 | **M6 Web** | 用 `fetch` 读 POST 流。轨迹逐条出现，回复逐字出现。`done` 到达后刷新看板和记忆 | 事件合同、M5 |
