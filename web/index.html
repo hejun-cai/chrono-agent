@@ -476,6 +476,41 @@
       border-top: 1px solid var(--border);
     }
 
+    .md-body .md-table-wrap {
+      overflow-x: auto;
+      margin: 0.4em 0;
+    }
+
+    .md-body table {
+      border-collapse: collapse;
+      width: max-content;
+      min-width: 100%;
+      font-size: 0.92em;
+    }
+
+    .md-body th,
+    .md-body td {
+      border: 1px solid var(--border);
+      padding: 0.3em 0.6em;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    .md-body th {
+      background: #f5f5f4;
+      font-weight: 600;
+    }
+
+    .md-body th.align-center,
+    .md-body td.align-center {
+      text-align: center;
+    }
+
+    .md-body th.align-right,
+    .md-body td.align-right {
+      text-align: right;
+    }
+
     .trace-list {
       display: flex;
       flex-direction: column;
@@ -663,10 +698,18 @@
 
     .schedule-card .title {
       font-weight: 600;
-      margin-bottom: 0.25rem;
+      line-height: 1.45;
+    }
+
+    .schedule-card .title .time {
+      margin-left: 0.45rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      white-space: nowrap;
     }
 
     .schedule-card .meta {
+      margin-top: 0.25rem;
       font-size: 0.8125rem;
       color: var(--text-muted);
     }
@@ -1395,6 +1438,91 @@
         };
       }
 
+      function splitMarkdownTableRow(line) {
+        var s = String(line).trim();
+        if (s.charAt(0) === "|") s = s.slice(1);
+        if (s.length && s.charAt(s.length - 1) === "|") s = s.slice(0, -1);
+        var cells = [];
+        var buf = "";
+        var c = 0;
+        while (c < s.length) {
+          if (s.charAt(c) === "\\" && s.charAt(c + 1) === "|") {
+            buf += "|";
+            c += 2;
+            continue;
+          }
+          if (s.charAt(c) === "|") {
+            cells.push(buf.trim());
+            buf = "";
+            c += 1;
+            continue;
+          }
+          buf += s.charAt(c);
+          c += 1;
+        }
+        cells.push(buf.trim());
+        return cells;
+      }
+
+      function isMarkdownTableSeparator(line) {
+        if (String(line).indexOf("|") === -1) return false;
+        var cells = splitMarkdownTableRow(line);
+        if (!cells.length) return false;
+        for (var k = 0; k < cells.length; k++) {
+          if (!/^:?-+:?$/.test(cells[k])) return false;
+        }
+        return true;
+      }
+
+      function isMarkdownTableStart(lines, index) {
+        if (index + 1 >= lines.length) return false;
+        if (String(lines[index]).indexOf("|") === -1) return false;
+        return isMarkdownTableSeparator(lines[index + 1]);
+      }
+
+      function markdownTableAligns(sepLine) {
+        return splitMarkdownTableRow(sepLine).map(function (cell) {
+          var t = cell.trim();
+          var left = t.charAt(0) === ":";
+          var right = t.charAt(t.length - 1) === ":";
+          if (left && right) return "center";
+          if (right) return "right";
+          return "";
+        });
+      }
+
+      function appendMarkdownTableCells(tr, cells, aligns, tag) {
+        var count = Math.max(cells.length, aligns.length);
+        for (var n = 0; n < count; n++) {
+          var cell = document.createElement(tag);
+          var align = aligns[n] || "";
+          if (align === "center") cell.className = "align-center";
+          else if (align === "right") cell.className = "align-right";
+          appendMarkdownInline(cell, cells[n] || "");
+          tr.appendChild(cell);
+        }
+      }
+
+      function renderMarkdownTable(headerCells, aligns, bodyRows) {
+        var wrap = document.createElement("div");
+        wrap.className = "md-table-wrap";
+        var table = document.createElement("table");
+        var thead = document.createElement("thead");
+        var headTr = document.createElement("tr");
+        appendMarkdownTableCells(headTr, headerCells, aligns, "th");
+        thead.appendChild(headTr);
+        table.appendChild(thead);
+        var tbody = document.createElement("tbody");
+        bodyRows.forEach(function (cells) {
+          var tr = document.createElement("tr");
+          appendMarkdownTableCells(tr, cells, aligns, "td");
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        return wrap;
+      }
+
       function renderMarkdownInto(el, source) {
         var text = source == null ? "" : String(source);
         text = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
@@ -1450,6 +1578,19 @@
             flushPara();
             blocks.push(document.createElement("hr"));
             i += 1;
+            continue;
+          }
+          if (isMarkdownTableStart(lines, i)) {
+            flushPara();
+            var headerCells = splitMarkdownTableRow(lines[i]);
+            var aligns = markdownTableAligns(lines[i + 1]);
+            i += 2;
+            var bodyRows = [];
+            while (i < lines.length && lines[i].trim() && lines[i].indexOf("|") !== -1) {
+              bodyRows.push(splitMarkdownTableRow(lines[i]));
+              i += 1;
+            }
+            blocks.push(renderMarkdownTable(headerCells, aligns, bodyRows));
             continue;
           }
           var listItem = markdownListItem(line);
@@ -1607,10 +1748,17 @@
         appendTranscriptChild(div);
       }
 
+      function clockHm(value) {
+        if (!value || typeof value !== "string") return "";
+        var m = /T(\d{2}:\d{2})/.exec(value);
+        return m ? m[1] : "";
+      }
+
       function formatTimeRange(start, end) {
-        if (!start) return "";
-        if (!end) return start;
-        return start + " – " + end;
+        var a = clockHm(start);
+        var b = clockHm(end);
+        if (a && b) return a + "-" + b;
+        return a || b || "";
       }
 
       function renderSchedules(rows) {
@@ -1634,18 +1782,19 @@
 
           const titleEl = document.createElement("div");
           titleEl.className = "title";
-          titleEl.textContent = row.title || "（无标题）";
+          titleEl.appendChild(document.createTextNode(row.title || "（无标题）"));
+          const timeStr = formatTimeRange(row.start_time, row.end_time);
+          if (timeStr) {
+            const timeEl = document.createElement("span");
+            timeEl.className = "time";
+            timeEl.textContent = timeStr;
+            titleEl.appendChild(timeEl);
+          }
           li.appendChild(titleEl);
 
           const meta = document.createElement("div");
           meta.className = "meta";
 
-          const timeStr = formatTimeRange(row.start_time, row.end_time);
-          if (timeStr) {
-            const span = document.createElement("span");
-            span.textContent = timeStr;
-            meta.appendChild(span);
-          }
           if (row.location) {
             const span = document.createElement("span");
             span.textContent = row.location;
